@@ -36,6 +36,9 @@ pub struct ToolRegistry {
     checks: BTreeMap<String, Check>,
     /// A chat's tools follow the switches of the chat's mode; an agent's follow MAIN's.
     pub chat: bool,
+    /// An agent's definition named the tools it keeps, so each is on unless the user
+    /// switched it off; see `Config::listed_tool_enabled`.
+    pub(crate) listed: bool,
     /// Set only from trusted launcher depth, never from model/config identity.
     root: bool,
     pub(crate) jobs: Option<Arc<crate::runtime::jobs::JobManager>>,
@@ -209,9 +212,10 @@ impl ToolRegistry {
         if !tool.switchable() {
             return true;
         }
-        match self.chat {
-            true => config.mode_tool_enabled(config.mode(), tool.name(), tool.kind()),
-            false => {
+        match (self.chat, self.listed) {
+            (true, _) => config.mode_tool_enabled(config.mode(), tool.name(), tool.kind()),
+            (false, true) => config.listed_tool_enabled(tool.name(), tool.kind()),
+            (false, false) => {
                 config.mode_tool_enabled(crate::catalog::modes::MAIN, tool.name(), tool.kind())
             }
         }

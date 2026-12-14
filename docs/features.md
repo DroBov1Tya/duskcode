@@ -29,7 +29,10 @@ every mode until `tools:` names it. Defaults are in `projects/core/src/config/se
   did not read with `read_file`, and one that changed since; both keep the file's line
   endings, byte-order mark and permissions, stay inside the tools' folders as `read_file`
   does, and record their change in the ledger. Outside those folders the approval shows
-  the diff. `tools: { edit_file: false, write_file: false }` leaves changes to commands.
+  the diff. Only the shell is on by default: `read_file`, `search_files`, `edit_file`,
+  `write_file` and `changes` wait for `tools: { edit_file: true, ... }` (or their switch
+  under Customize, Tools); PLAN and TEAM keep their read tools, and an agent definition
+  that names one has it unless it is switched off.
 - **Change ledger.** `limits.record_changes` (on): the files each command or edit changes in
   its project are recorded (sizes, hash, a capped diff when the earlier text was read; never
   for `.env*` or `.ssh`). It feeds the chat's list of changed files. The read-only

@@ -80,7 +80,8 @@ pub(crate) fn is_member(thread: &Thread) -> bool {
 /// Cuts a member's tools to what a member of `role` may have: `MEMBER_TOOLS`, less what
 /// the role's own definition leaves out (the launcher did that already), less what the
 /// user's `team.tools` leaves out for the role. Each list only narrows: neither a role
-/// nor the settings add a tool that `MEMBER_TOOLS` does not name.
+/// nor the settings add a tool that `MEMBER_TOOLS` does not name. A file tool such a list
+/// names is on, though the file tools are off by default.
 pub(crate) fn limit_tools(tools: &mut ToolRegistry, config: &Config, role: &str) {
     let narrowed = config.team().tools.get(role);
     let kept: Vec<String> = MEMBER_TOOLS
@@ -89,6 +90,8 @@ pub(crate) fn limit_tools(tools: &mut ToolRegistry, config: &Config, role: &str)
         .map(|name| (*name).to_owned())
         .collect();
     tools.keep(&kept);
+    // The user named the role's tools: each named tool is on, as in an agent's list.
+    tools.listed |= narrowed.is_some();
 }
 
 /// The model the user's settings name for a member of `role`: the role's, else the
