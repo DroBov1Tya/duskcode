@@ -358,6 +358,12 @@ impl Agent {
             if let Some(usage) = output.usage {
                 self.state.record_usage(&call, usage).await?;
             }
+            // A stop ends the summary: asked again, the call would run to the end with the
+            // stop already taken, and a message sent now would wait for the turn's end.
+            let generated = match generated {
+                Ok(generated) => generated,
+                Err(stop) => return Ok(Err(stop)),
+            };
             let wrote = !output.text.trim().is_empty();
             called = Some((output, generated));
             // A model that called a tool in place of writing is asked again without tools.
@@ -368,10 +374,7 @@ impl Agent {
         let Some((output, generated)) = called else {
             bail!("the model gave no answer");
         };
-        match generated {
-            Err(stop) => return Ok(Err(stop)),
-            Ok(result) => result?,
-        };
+        generated?;
         let summary = output.text.trim();
         if summary.is_empty() {
             bail!("the model wrote no summary");
