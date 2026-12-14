@@ -194,6 +194,7 @@ impl Launcher {
         }
         if let Some(allowed) = agent.and_then(|agent| agent.tools.as_ref()) {
             tools.keep(allowed);
+            tools.listed = true;
         }
         // Only a chat has the user to ask.
         if depth == 0 {
