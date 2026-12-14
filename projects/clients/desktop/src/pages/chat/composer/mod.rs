@@ -5,6 +5,7 @@
 pub(super) mod commands;
 
 mod attach;
+mod caret;
 mod drafts;
 mod lists;
 mod marks;
@@ -345,6 +346,13 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                 if ws.edit_last_pending(cx) {
                     cx.stop_propagation();
                 }
+            } else if matches!(keys.key.as_str(), "up" | "down")
+                && !keys.modifiers.modified()
+                && caret::to_edge(&ws.composer, keys.key == "down", cx)
+            {
+                // Down on the last row goes to the end of the text, Up on the first row
+                // to its start; elsewhere the arrows keep moving by rows.
+                cx.stop_propagation();
             } else if let Some(key) = lists::list_key(keys)
                 && key != ListKey::Indent
                 && ws.list_edit(key, window, cx)
