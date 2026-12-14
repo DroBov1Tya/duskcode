@@ -136,6 +136,12 @@ impl Global for Previews {}
 /// The most addresses kept; past it the window forgets them all and asks again.
 const MAX_PREVIEWS: usize = 256;
 
+/// The longest label, in characters, drawn as one piece. The text view lays such a piece
+/// out whole on one line and never breaks it, so a longer one, such as a long address,
+/// ran past the message's right edge. Past this it is the view's own link, which wraps
+/// like the words around it and opens the same way, without the tooltip or the card.
+pub(super) const WHOLE_CHARS: usize = 64;
+
 impl MarkdownPlugin for LinkPreview {
     fn name(&self) -> &str {
         "dusk-link-preview"
@@ -152,6 +158,9 @@ impl MarkdownPlugin for LinkPreview {
         let [markdown_ast::Node::Text(label)] = link.children.as_slice() else {
             return None;
         };
+        if label.value.chars().count() > WHOLE_CHARS {
+            return None;
+        }
         let target = match route(&link.url, Links::Paths) {
             Route::File(path) => Target::File(path),
             Route::Web if is_web(&link.url) => Target::Web(link.url.clone()),

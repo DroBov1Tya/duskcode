@@ -156,8 +156,9 @@ pub(super) fn for_url(url: &str, window: &mut Window, cx: &mut App) -> Option<An
 
 fn candidate(url: &str) -> bool {
     let path = url.split(['#', '?']).next().unwrap_or_default();
+    // A longer one is left to wrap as the link it is: a chip's fallback is one piece.
     url.starts_with("https://")
-        && url.len() <= 300
+        && url.chars().count() <= super::links::WHOLE_CHARS
         && path
             .split('/')
             .any(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
