@@ -54,6 +54,20 @@ pub(super) async fn full_access(rig: &Rig) {
         .unwrap();
 }
 
+/// Ask mode, so the end asks about the team branch: the members' writes in the project
+/// run unasked, and the plan's gate `true` is allowed as `run`'s one question would.
+pub(super) async fn asking(rig: &Rig) {
+    rig.state()
+        .set_thread_approvals(&rig.lead, Some(ApprovalPolicy::Ask))
+        .await
+        .unwrap();
+    let mut allowed = rig.launcher().team.allowed.lock();
+    allowed
+        .entry(rig.lead.clone())
+        .or_default()
+        .insert("true".into());
+}
+
 /// An isolated task that may change `src/`, checked by `gate`.
 fn gated(text: &str, gate: &str) -> NewTask {
     NewTask {
@@ -156,7 +170,7 @@ async fn until_offered(rig: &Rig, ids: &[String]) -> String {
 async fn tasks_land_on_the_team_branch_in_queue_order_and_one_yes_delivers_them() {
     let rig = Rig::new("team_queue_order", writer).await;
     repository(&rig);
-    full_access(&rig).await;
+    asking(&rig).await;
     let main_before = git(&rig.folder, &["rev-parse", "main"]);
     let ids = rig.plan(&[isolated("append a"), isolated("make b")]).await;
 
@@ -242,7 +256,7 @@ async fn tasks_land_on_the_team_branch_in_queue_order_and_one_yes_delivers_them(
 async fn a_conflict_goes_back_to_its_member_and_lands_once_resolved() {
     let rig = Rig::new("team_queue_conflict", writer).await;
     repository(&rig);
-    full_access(&rig).await;
+    asking(&rig).await;
     let ids = rig
         .plan(&[isolated("append a"), isolated("append b")])
         .await;
@@ -472,11 +486,47 @@ async fn a_restart_mid_queue_goes_on_with_the_head() {
     );
 }
 
+/// In Full access the end asks nothing: the team branch goes into the user's branch as
+/// after a yes, and the lead is told so.
+#[tokio::test]
+async fn full_access_merges_the_team_branch_without_asking() {
+    let rig = Rig::new("team_queue_unasked", writer).await;
+    repository(&rig);
+    full_access(&rig).await;
+    let ids = rig.plan(&[isolated("append a")]).await;
+    rig.run().await;
+    until("it landed and the team ended", || async {
+        merged(&rig, &ids[0]).await && rig.ended().await.is_some()
+    })
+    .await;
+    until("the team branch is merged", || async {
+        delivery(&rig).await.map(|done| done.state) == Some(DeliveryState::Delivered)
+    })
+    .await;
+    let done = delivery(&rig).await.unwrap();
+    assert!(done.note.contains("fast-forwarded"), "{}", done.note);
+    assert_eq!(
+        std::fs::read_to_string(rig.folder.join("src/a.rs")).unwrap(),
+        "base\na\n"
+    );
+    assert_eq!(git(&rig.folder, &["status", "--porcelain"]), "");
+    assert_eq!(branches(&rig), ["main"]);
+    until("the lead is told", || async {
+        rig.lines()
+            .await
+            .join("\n")
+            .contains("merged without asking")
+    })
+    .await;
+    // Nothing is left to answer.
+    assert!(rig.launcher().team_deliver(&rig.lead, true).await.is_err());
+}
+
 #[tokio::test]
 async fn a_dirty_checkout_or_a_no_keeps_the_team_branch_and_touches_nothing() {
     let rig = Rig::new("team_queue_keep", writer).await;
     repository(&rig);
-    full_access(&rig).await;
+    asking(&rig).await;
     let ids = rig.plan(&[isolated("append a")]).await;
     rig.run().await;
     let trunk = until_offered(&rig, &ids).await;
@@ -504,7 +554,7 @@ async fn a_dirty_checkout_or_a_no_keeps_the_team_branch_and_touches_nothing() {
 async fn a_no_keeps_every_branch_and_a_yes_never_deletes_unmerged_work() {
     let rig = Rig::new("team_queue_no", writer).await;
     repository(&rig);
-    full_access(&rig).await;
+    asking(&rig).await;
     let ids = rig.plan(&[isolated("append a")]).await;
     rig.run().await;
     let trunk = until_offered(&rig, &ids).await;
@@ -536,6 +586,7 @@ async fn a_no_keeps_every_branch_and_a_yes_never_deletes_unmerged_work() {
 
     // A second team: a task branch gets a commit the team branch never had.
     let more = rig.plan(&[isolated("make b")]).await;
+    asking(&rig).await;
     rig.run().await;
     let trunk = until_offered(&rig, &more).await;
     let late = rig.task(&more[0]).await.branch.unwrap();
@@ -576,7 +627,7 @@ async fn a_no_keeps_every_branch_and_a_yes_never_deletes_unmerged_work() {
 async fn an_empty_branch_left_by_the_team_goes_with_its_clean_worktree() {
     let rig = Rig::new("team_queue_sweep", writer).await;
     repository(&rig);
-    full_access(&rig).await;
+    asking(&rig).await;
     let ids = rig.plan(&[isolated("append a")]).await;
     rig.run().await;
     let trunk = until_offered(&rig, &ids).await;
@@ -662,9 +713,13 @@ async fn a_stop_keeps_the_worktree_with_work_and_the_next_run_finds_it() {
     };
     restarted.team_settle(&rig.lead).await;
     rig.run().await;
-    let trunk = until_offered(&rig, &ids).await;
+    // In Full access the team branch goes into the user's branch unasked.
+    until("the team branch is merged", || async {
+        delivery(&rig).await.map(|done| done.state) == Some(DeliveryState::Delivered)
+    })
+    .await;
     assert_eq!(
-        git(&rig.folder, &["show", &format!("{trunk}:src/a.rs")]),
+        std::fs::read_to_string(rig.folder.join("src/a.rs")).unwrap(),
         "base\na\n"
     );
     assert!(!Path::new(&dirty).exists());

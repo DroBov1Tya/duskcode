@@ -59,9 +59,9 @@ impl ApprovalPolicy {
             }
             Self::FullAccess => {
                 "Runs commands and edits files without asking, outside the project and on your \
-                 own branches too; only settings changes and a team's final merge still ask. A \
-                 wrong command runs before you can stop it, so use it where the work can be \
-                 undone."
+                 own branches too, and merges a team's branch when it ends; only settings \
+                 changes still ask. A wrong command runs before you can stop it, so use it \
+                 where the work can be undone."
             }
         }
     }
