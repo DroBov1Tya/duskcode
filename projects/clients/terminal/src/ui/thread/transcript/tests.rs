@@ -356,3 +356,30 @@ fn a_reopened_chat_shows_its_goal_verdicts() {
         println!("{}", row.trim_end());
     }
 }
+
+/// A long link, bare or as `[label](url)`, in a paragraph, a list or a quote, wraps
+/// inside the message in the user's card and in the answer: nothing runs past the edge
+/// and nothing of it is cut.
+#[test]
+fn a_long_link_wraps_inside_the_message() {
+    let url = format!("https://example.com/{}", text(150, 'a'));
+    let message =
+        format!("see {url} here\n\n- item [a link label]({url})\n> quoted {url}\n\n[{url}]({url})");
+    let mut transcript = Transcript::default();
+    transcript.add_user(&message);
+    transcript
+        .entries
+        .push(crate::app::Entry::Answer(message.clone()));
+    for width in [20, 40, 80] {
+        // `screen` checks that no line is wider than the terminal.
+        let drawn: String = screen(&transcript, width)
+            .iter()
+            .flat_map(|row| row.chars().filter(|c| c.is_ascii_alphanumeric()))
+            .collect();
+        let whole: String = url.chars().filter(char::is_ascii_alphanumeric).collect();
+        assert!(
+            drawn.matches(&whole).count() >= 8,
+            "every link is shown whole at {width}"
+        );
+    }
+}
