@@ -1,9 +1,10 @@
 //! `run_command`: a command started in the working directory, its process group and
 //! output, the command line read as `sh` splits it, what the command changed, and the
-//! plugin that confines it.
+//! plugin that confines it, and which lines Ask mode runs without asking.
 
 pub(crate) mod command_line;
 mod file_changes;
+pub(crate) mod known_safe;
 pub mod process;
 mod run_command;
 pub mod wrapper;

@@ -223,7 +223,7 @@ async fn a_retry_the_ended_team_cannot_run_says_why() {
 async fn a_gate_that_may_not_run_unasked_waits_for_the_lead() {
     // The default mode asks, and nobody can be asked from a gate.
     let rig = Rig::new("team_gate_ask", all_done).await;
-    let ids = rig.plan(&[gated("one", command("true"))]).await;
+    let ids = rig.plan(&[gated("one", command("sh -c true"))]).await;
     rig.run().await;
 
     until("the lead was told", || async {
@@ -276,11 +276,11 @@ async fn one_yes_at_run_covers_exactly_the_listed_gates() {
         .set_thread_approvals(&rig.lead, Some(ApprovalPolicy::Ask))
         .await
         .unwrap();
-    let first = rig.plan(&[gated("one", command("true"))]).await;
+    let first = rig.plan(&[gated("one", command("sh -c true"))]).await;
     let second = rig
         .plan(&[NewTask {
             after: first.clone(),
-            ..gated("two", command("true"))
+            ..gated("two", command("sh -c true"))
         }])
         .await;
     let (progress, asked) = yes_once(&rig);
@@ -291,11 +291,11 @@ async fn one_yes_at_run_covers_exactly_the_listed_gates() {
         .unwrap();
     assert_eq!(started.gates, GatesYes::Allowed);
     // One request, each distinct command once.
-    assert_eq!(*asked.lock().unwrap(), [vec!["true".to_owned()]]);
+    assert_eq!(*asked.lock().unwrap(), [vec!["sh -c true".to_owned()]]);
 
     // A gate changed after the yes is not covered by it.
     let edit = TaskEdit {
-        gate: Some(Some(command("true && true"))),
+        gate: Some(Some(command("sh -c true && true"))),
         ..TaskEdit::default()
     };
     rig.state()
@@ -325,7 +325,7 @@ async fn one_yes_at_run_covers_exactly_the_listed_gates() {
     assert_eq!(again.gates, GatesYes::Allowed);
     assert_eq!(
         asked.lock().unwrap().last().cloned(),
-        Some(vec!["true && true".to_owned()])
+        Some(vec!["sh -c true && true".to_owned()])
     );
 }
 

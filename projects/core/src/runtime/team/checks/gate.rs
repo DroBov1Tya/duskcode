@@ -281,7 +281,7 @@ async fn approved(
     };
     if !allow::covers(launcher, lead, command) {
         context
-            .approve_command(command)
+            .approve_command(command, context.scope.cwd())
             .await
             .context("a gate cannot ask for approval; run asks once for the plan's gates")?;
     }

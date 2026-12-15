@@ -158,15 +158,22 @@ impl ToolContext {
             .await
     }
 
-    /// Every command needs the user's yes, unless full access or the session gives it.
-    pub async fn approve_command(&self, command: &str) -> Result<()> {
+    /// A command started in `dir` needs the user's yes, unless full access or the session
+    /// gives it. Ask mode lets through what the file tools did unasked: a line that only
+    /// reads, or edits inside the tools' folders (`known_safe`).
+    pub async fn approve_command(&self, command: &str, dir: &std::path::Path) -> Result<()> {
         let Some(approvals) = &self.approvals else {
             return Ok(());
         };
+        let policy = self.approvals_policy().await;
+        if policy == ApprovalPolicy::Ask
+            && super::console::known_safe::needs_no_approval(command, dir, &self.scope)
+        {
+            return Ok(());
+        }
         let request = Request::Command {
             command: command.to_owned(),
         };
-        let policy = self.approvals_policy().await;
         approvals
             .ask(&self.thread_id, request, self.progress.clone(), policy)
             .await
@@ -189,10 +196,13 @@ impl ToolContext {
             .await
     }
 
-    /// A step on the user's own work, asked every time in every mode
-    /// (`Approvals::ask_always`). Refused at once where nobody can answer: no approvals
-    /// here, or a chat the timetable or a headless run started.
+    /// A step on the user's own work, asked every time in every mode but full access,
+    /// which asks nothing (`Approvals::ask_always`). Refused at once where nobody can
+    /// answer: no approvals here, or a chat the timetable or a headless run started.
     pub async fn ask_always(&self, action: &str) -> Result<()> {
+        if self.approvals_policy().await == ApprovalPolicy::FullAccess {
+            return Ok(());
+        }
         let nobody = format!(
             "git: {action} needs the user's yes, and nobody can answer in this chat; leave \
              it to the user"
