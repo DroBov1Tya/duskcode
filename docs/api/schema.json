@@ -615,7 +615,7 @@
       "type": "object"
     },
     "ApprovalPolicy": {
-      "description": "Ask is the default. Sandbox runs commands without asking, confined to the working\nfolders by the plugin that wraps commands (the Workshop's Sandbox); without one it asks\nas Ask does. Paths outside the folders and the screen are still asked. Full access\nanswers every request with yes. Arbiter hands each request to an agent that decides\nin the user's place. The config folder stays closed either way.",
+      "description": "Ask is the default: commands that only read, or edit inside the project, run unasked.\nSandbox runs commands without asking, confined to the working\nfolders by the plugin that wraps commands (the Workshop's Sandbox); without one it asks\nas Ask does. Paths outside the folders and the screen are still asked. Full access\nanswers every request with yes. Arbiter hands each request to an agent that decides\nin the user's place. The config folder stays closed either way.",
       "enum": [
         "ask",
         "sandbox",
