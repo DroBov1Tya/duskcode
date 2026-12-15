@@ -142,7 +142,7 @@ async fn typing_is_asked_with_exactly_what_is_typed_even_in_sandbox_mode() {
 }
 
 #[tokio::test]
-async fn full_access_types_in_the_project_but_asks_outside_it() {
+async fn full_access_types_anywhere_and_ask_asks_outside_the_project() {
     let Some(rig) = rig("terminal-tool-full") else {
         return;
     };
@@ -160,6 +160,11 @@ async fn full_access_types_in_the_project_but_asks_outside_it() {
     let outside = rig.id_in(&rig.outside);
     let (result, asked) = rig
         .call("full_access", typed(&outside, "echo out"), Decision::Deny)
+        .await;
+    assert!(result.is_ok(), "{result:?}");
+    assert!(asked.is_empty(), "{asked:?}");
+    let (result, asked) = rig
+        .call("ask", typed(&outside, "echo out"), Decision::Deny)
         .await;
     assert!(result.is_err());
     assert_eq!(asked.len(), 1, "{asked:?}");

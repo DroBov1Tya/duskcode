@@ -353,7 +353,9 @@ impl Tool for RunCommand {
     ) -> BoxFuture<'a, crate::tools::ToolResult> {
         Box::pin(async move {
             let (arguments, timeout) = parse(arguments)?;
-            context.approve_command(&arguments.command).await?;
+            context
+                .approve_command(&arguments.command, &self.start_dir(&context.scope))
+                .await?;
             platform::login_path::load().await;
             if arguments.background {
                 let name = arguments.name.as_deref().unwrap_or_default();

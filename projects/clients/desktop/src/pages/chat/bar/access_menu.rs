@@ -20,7 +20,7 @@ const CHOICES: [(Option<ApprovalPolicy>, &str, &str); 5] = [
     (
         Some(ApprovalPolicy::Ask),
         "Ask",
-        "Asks before a command or a write outside",
+        "Asks for commands beyond reads and edits here",
     ),
     (
         Some(ApprovalPolicy::Sandbox),

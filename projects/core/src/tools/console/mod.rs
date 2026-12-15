@@ -6,7 +6,7 @@ mod run;
 mod shape;
 mod terminal;
 
-pub(crate) use run::command_line;
+pub(crate) use run::{command_line, known_safe};
 pub use run::{process, wrapper};
 
 pub use jobs::Jobs;
