@@ -18,7 +18,7 @@ mod waiting;
 mod welcome;
 pub mod working;
 
-use crate::ui::Reported;
+use crate::ui::{Reported, file_drop::TakesFiles};
 pub use bar::access_menu;
 pub use bar::{mode_menu, model_menu};
 use bar::{model_bar, parts, ring};
@@ -122,17 +122,27 @@ pub fn render(
     if ws.sent_messages().len() < 2 {
         ws.navigator_open = false;
     }
+    let workspace = cx.entity();
+    let drop_tint = cx.theme().primary.opacity(0.06);
     div()
         .id("chat-page")
         .size_full()
         .flex()
         .flex_col()
-        // Files and pictures dragged in from outside go with the next message.
-        .drag_over::<ExternalPaths>(|style, _, _, cx| style.bg(cx.theme().primary.opacity(0.06)))
-        .on_drop(cx.listener(|ws, paths: &ExternalPaths, _, cx| {
-            ws.attachments.extend(paths.paths().iter().cloned());
-            cx.notify();
-        }))
+        // Files and pictures dragged in from outside, over the transcript or the box, go
+        // with the next message, as pasted ones do.
+        .takes_files(
+            "chat-drop",
+            |page| page.bg(drop_tint),
+            window,
+            cx,
+            move |paths, _, cx| {
+                workspace.update(cx, |ws, cx| {
+                    ws.attachments.extend(paths);
+                    cx.notify();
+                });
+            },
+        )
         .children(notice)
         .children(crate::pages::schedules::report::render(ws, cx))
         .children(pins::handle(ws, cx))

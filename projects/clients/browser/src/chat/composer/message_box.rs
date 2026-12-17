@@ -304,7 +304,14 @@ pub fn Composer(id: Option<String>, chat: Chat) -> impl IntoView {
     view! {
         <div class="composer-wrap">
             {panel_open.then(|| view! { <super::panel::Panel /> })}
+            // Pictures dropped anywhere on the box, not only on its text, are added; a drop
+            // that missed the text would otherwise open the file in place of the page.
             <div class="composer"
+                on:dragover=move |ev: leptos::ev::DragEvent| ev.prevent_default()
+                on:drop=move |ev: leptos::ev::DragEvent| {
+                    ev.prevent_default();
+                    super::pictures::add_files(super::pictures::dropped(&ev), drop_id.clone());
+                }
                 class:glow=move || app.status.with(|s| s.as_ref().is_none_or(|s| s.composer_glow))
                 class:suggesting=move || ghost().is_some() && text.with(String::is_empty)>
                 <Show when=move || !suggestions().is_empty()>
@@ -330,11 +337,6 @@ pub fn Composer(id: Option<String>, chat: Chat) -> impl IntoView {
                             ev.prevent_default();
                             super::pictures::add_files(files, paste_id.clone());
                         }
-                    }
-                    on:dragover=move |ev: leptos::ev::DragEvent| ev.prevent_default()
-                    on:drop=move |ev: leptos::ev::DragEvent| {
-                        ev.prevent_default();
-                        super::pictures::add_files(super::pictures::dropped(&ev), drop_id.clone());
                     }
                 ></textarea>
                 <Show when=move || ghost().is_some() && text.with(String::is_empty)>

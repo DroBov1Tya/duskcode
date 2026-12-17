@@ -13,6 +13,7 @@
 
 pub mod brand;
 pub mod elevation;
+pub mod file_drop;
 pub mod icons;
 pub mod layout;
 pub mod motion;
