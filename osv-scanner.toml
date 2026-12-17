@@ -3,11 +3,6 @@
 # here with a date, so each is looked at again instead of being forgotten.
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2026-0459"
-ignoreUntil = 2027-02-17
-reason = "libsqlite3-sys: fix needs a sqlx release; databases are written only by duskcode (see deny.toml)"
-
-[[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-02-17
 reason = "chrono unmaintained: direct dependency, replacement tracked separately (see deny.toml)"

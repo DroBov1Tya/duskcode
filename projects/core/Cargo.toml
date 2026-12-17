@@ -33,8 +33,8 @@ regex.workspace = true
 schemars.workspace = true
 jsonschema.workspace = true
 sha2.workspace = true
-# Diffs for the change ledger; already in the tree under gpui-component.
-similar = { version = "2.7.0", default-features = false, features = ["text"] }
+# Diffs for the change ledger. gpui-component still carries 2.x beside it.
+similar = { version = "3.3.0", default-features = false, features = ["text"] }
 sha1.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
@@ -71,5 +71,8 @@ libc = "0.2"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSButton", "NSCell", "NSControl", "NSWorkspace", "libc"] }
 
 [dev-dependencies]
+# The bridge tracing-subscriber installs, and the crate it bridges, for the logs' test.
+log = "0.4"
+tracing-log = "0.2"
 proptest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

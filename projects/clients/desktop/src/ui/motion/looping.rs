@@ -198,14 +198,6 @@ pub trait Loop: IntoElement + Sized + 'static {
 
 impl<E: IntoElement + 'static> Loop for E {}
 
-impl<E: IntoElement + 'static> IntoElement for Looping<E> {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl<E: IntoElement + 'static> Element for Looping<E> {
     type RequestLayoutState = AnyElement;
     type PrepaintState = ();

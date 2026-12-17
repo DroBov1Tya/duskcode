@@ -144,14 +144,6 @@ fn lit(hitbox: &Hitbox, window: &Window, cx: &App) -> bool {
     !cx.has_active_drag() && !window.last_input_was_touch() && hitbox.is_hovered(window)
 }
 
-impl IntoElement for Wash {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Wash {
     type RequestLayoutState = ();
     type PrepaintState = Hitbox;

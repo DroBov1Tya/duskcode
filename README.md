@@ -229,8 +229,8 @@ Report a vulnerability as [SECURITY.md](SECURITY.md) says.
 ## Build from source
 
 ```sh
-RUSTUP_TOOLCHAIN=1.99.1 scripts/build-web.sh  # browser client embedded by the next build
-cargo +1.99.1 build --release --locked -p dusk_terminal -p dusk_desktop
+RUSTUP_TOOLCHAIN=1.100.0 scripts/build-web.sh  # browser client embedded by the next build
+cargo +1.100.0 build --release --locked -p dusk_terminal -p dusk_desktop
 ```
 
 `Cargo.lock` is committed, so a build uses the dependency versions of a release.
