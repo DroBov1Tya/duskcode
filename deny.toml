@@ -13,13 +13,6 @@ unmaintained = "workspace"
 yanked = "deny"
 # Every entry says why it is safe for now and what removes it; review them on each release.
 ignore = [
-    # SQLite < 3.54.0 can return stale page-cache bytes when opening a database whose -wal
-    # file was crafted by someone else. The bundled copy comes from sqlx-sqlite 0.9.0, the
-    # newest sqlx, which pins libsqlite3-sys 0.37; the fix (0.39) needs a sqlx release.
-    # Our databases live under ~/.config/duskcode and are written only by duskcode, so the
-    # precondition (a less trusted party writes the files) does not hold. Remove with the
-    # sqlx upgrade.
-    { id = "RUSTSEC-2026-0459", reason = "fix needs a sqlx release; databases are written only by duskcode" },
     # chrono is a direct dependency and is now marked unmaintained. Replacing it touches the
     # core and the clients; until then it stays, with no known vulnerability.
     { id = "RUSTSEC-2026-0543", reason = "direct dependency; replacement tracked separately, no known vulnerability" },
