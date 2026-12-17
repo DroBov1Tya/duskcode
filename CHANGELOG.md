@@ -6,7 +6,7 @@ branches after end-to-end testing. Entries of unreleased changes live in `change
 
 ## Unreleased
 
-## 0.80.1 - 2026-12-11
+## 0.81.0 - 2026-12-17
 
 ### Added
 
@@ -34,6 +34,17 @@ branches after end-to-end testing. Entries of unreleased changes live in `change
 
 ### Changed
 
+- In the desktop message box, Down on the last line moves the caret to the end of the text and Up on the first line to its start, as in a macOS text field.
+
+- Every dependency is on its latest release (jsonschema 0.66, similar 3, serde-saphyr 3, ratatui-image 12, nix 0.32, getrandom 0.4, sqlx 0.9.1 among them); the bundled SQLite now has the fix for RUSTSEC-2026-0459.
+
+- The repositories moved to the Dusk-Theory organization: duskcode checks for updates at `Dusk-Theory/duskcode`, reads the Workshop at `https://dusk-theory.github.io/duskcode-workshop/index.json`, and links to the new addresses. A Workshop mirror saved under `https://drobov1tya.github.io/` is read at `https://dusk-theory.github.io/`, and entries by `Dusk-Theory` are Official. The fallback to the old `duskcode-plugins` list address, which no longer answers, is gone.
+
+- In Ask mode a shell command that only reads (`cat`, `ls`, `grep`, `rg`, `find`, `sed -n`, `git status`, `log`, `diff` and the like) or edits files inside the project (`sed -i`, a heredoc or `>` into a file, `tee`, `mkdir`, `touch`, `cp`, `mv`) runs without asking, as the file tools did. Every command of a pipeline or `&&` chain must be one of these and every path must stay in the project or the chat's folder; anything else, `rm`, scripts, interpreters, substitutions and writes into `.git` included, still asks. Full access now asks nothing outside the project either: typing into a terminal elsewhere and merging an agent's branch into yours no longer ask; only settings changes still do.
+
+- The agent works with files through the shell by default: `read_file`, `search_files`, `edit_file`, `write_file` and `changes` are off until you switch them on under Customize, Tools (or `tools:` in the config). A choice you already saved stays as it is. PLAN and TEAM keep their read tools, and an agent whose definition names a file tool still has it.
+
+- In Full access a team that ends no longer asks "Merge team branch into …?": its branch is merged into yours at once, as a yes would. A merge that cannot go (another branch checked out, uncommitted changes, a conflict) keeps the team branch and says why, as after a yes; other modes still ask.
 - One Changes module in the desktop app's right column: it lists the files the chat changed in its folder, each with its added and removed lines, then the branches its agents work on and its pull requests, and its header sums the files and lines. A click on a file opens the full view of the changes on that file, and "View all changes" opens it as a whole, also when nothing changed. The separate Git module is gone: its branch, pull requests, branches to switch to and worktrees moved to the full view, beside the changed files, the diff and the commit box.
 
 - Chat text in the desktop app now fades out behind the message box: the transcript runs on under the box and what stands with it, so nothing cuts it off at an edge of its own above the box's rounded corners.
@@ -80,6 +91,15 @@ branches after end-to-end testing. Entries of unreleased changes live in `change
 
 ### Fixed
 
+- On macOS the desktop window no longer freezes or stops drawing after its display sleeps, wakes or is reconnected (the window toolkit is updated to gpui-kit 0.13), and errors of its renderer are now written to the log.
+
+- In the desktop app, files and pictures dragged in from Finder attach to the message again when dropped anywhere over the chat, the message box included, and after typing; the chat tints while they are over it. In the browser, pictures can be dropped anywhere on the message box, not only on its text.
+
+- A long link in a chat message or answer wraps inside the message, breaking mid-word when it must, instead of running past its right edge. It still opens on a click and copies whole.
+
+- "Send now" while the context is being compacted no longer loses the message until the next one: it stops the compaction as it stops a turn, shows in the chat at once and is answered next.
+
+- Desktop: a sent message whose words wrap no longer runs under the rows after it. Its bubble took its width from its words, and the text view laid wrapping words out at another width than it painted them at, so the message was drawn taller than its place in the chat and the Thinking line and the start of the answer stood over its last lines. A message whose lines do not all fit now takes the full width of a sent message. Links in chat text are now always words of the text that wrap like the rest, so a link no longer runs past the edge of a message or an answer; where a link goes (a file's full path, a page's site, title and description) shows in a tooltip under the pointer, now for every link. A bare address becomes a pull request's chip only when it has the shape of one.
 - In the desktop Workshop, cards on the New and Recently updated shelves open on a click and their Install button works again: a plugin shown on several shelves no longer shares one card state between them.
 
 - A file an agent names in a chat, such as `src/lib.rs:3`, now opens from the folder that chat works in (its worktree, its project, its agents' worktrees, then its own folder) instead of the project picked in the sidebar or the home folder; the core finds the path, so the click and the full path under the pointer agree, `#L10`, `:line:col`, `./`, Windows separators and a repeated project name are understood, and a missing file says "File not found: <path> (looked in <folders>)".
