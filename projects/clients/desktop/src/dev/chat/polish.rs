@@ -540,7 +540,18 @@ fn tasks(now: i64) -> Vec<Task> {
     ]
 }
 
-/// `fake=retry|unreachable|busy-threads|limits-high|agent-tree|long-prompt`: states that need a live
+/// The sent message of `fake=link-prompt`: paragraphs, a bare address longer than a line,
+/// one a little shorter than the 64 characters a link is drawn whole up to, and a
+/// labelled link.
+const LINK_PROMPT: &str = "Сейчас при запуске приложение проверяет версию и, если есть новая, \
+показывает простое окно. Хочется, чтобы обновление выглядело так же аккуратно, как установка.\n\
+Вот как это сделано у других: https://github.com/example-org/handbook/blob/main/docs/updates/n/09-linux-app-updates-and-rollbacks.md\n\
+И короткая заметка: https://example.com/notes/2026/updates-for-linux-phones-v2\n\n\
+[Обсуждение экрана обновления на форуме разработчиков](https://example.com/forum/t/1234)\n\n\
+В то же время предлагаем обновление, которое уже скачано и подтягивает изменения в фоне, \
+и предлагает установку. Начни с классного экрана обновления телефона.";
+
+/// `fake=retry|unreachable|busy-threads|limits-high|agent-tree|long-prompt|link-prompt`: states that need a live
 /// provider, a running turn or a broken config to come by.
 pub fn state(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
     use dusk_protocol::{
@@ -629,6 +640,23 @@ pub fn state(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
                 chat.apply(ThreadEvent::Model(
                     dusk_protocol::model::ModelEvent::Reasoning("Let me look.".into()),
                 ));
+            }
+        }
+        // A sent message of plain paragraphs with long links, then a turn that thinks
+        // and starts to answer under it: the rows after it stand below its last line,
+        // and no link runs past the bubble's edge.
+        "link-prompt" => {
+            if let Some(chat) = ws.chats.get_mut(&shown) {
+                chat.add_user(LINK_PROMPT.to_owned(), Some(901), now_ms());
+                chat.apply(ThreadEvent::TurnStarted(turn(&shown, None)));
+                chat.apply(ThreadEvent::Model(
+                    dusk_protocol::model::ModelEvent::Reasoning("Let me look.".into()),
+                ));
+                chat.apply(ThreadEvent::Model(dusk_protocol::model::ModelEvent::Text(
+                    "Посмотрю структуру `update_fr` и существующий экран установки, затем \
+                     сделаю экран обновления в том же стиле и проверю сборку."
+                        .into(),
+                )));
             }
         }
         // A tree of agents with levels, links both ways, and what could not be read.

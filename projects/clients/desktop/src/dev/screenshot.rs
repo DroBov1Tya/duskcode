@@ -849,6 +849,7 @@ fn act(
                     | "limits-high"
                     | "agent-tree"
                     | "long-prompt"
+                    | "link-prompt"
             ) || value.starts_with("activity-") =>
         {
             super::polish::state(ws, value, cx)
