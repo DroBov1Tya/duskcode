@@ -384,9 +384,10 @@ pub fn guard_names(listings: &mut [Listing], taken: &BTreeMap<String, BTreeSet<S
 }
 
 /// Who the Official mark is for: the maintainers of the official Workshop, as its
-/// publisher (`scripts/repo.py`) names them. "Duskcode" is the canonical name; the
-/// lowercase one stays for lists signed before it.
-const OWNERS: [&str; 3] = ["Duskcode", "duskcode", "DroBov1Tya"];
+/// publisher (`scripts/repo.py`) names them. "Duskcode" is the canonical name;
+/// "Dusk-Theory" is the organization the repositories live in; the lowercase name and
+/// "DroBov1Tya" stay for entries signed under them before.
+const OWNERS: [&str; 4] = ["Duskcode", "duskcode", "Dusk-Theory", "DroBov1Tya"];
 
 /// The names in an author line, such as "Duskcode, fuad00": several authors share the
 /// one line separated by commas, so a duskcode that reads one name still reads the list

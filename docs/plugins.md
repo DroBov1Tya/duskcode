@@ -1333,9 +1333,9 @@ and `refused` read as `failed`.
 
 The Workshop under Plugins lists what the store and its mirrors offer and installs a
 plugin with a click, after showing what it may do. The official list is at
-`https://drobov1tya.github.io/duskcode-workshop/index.json`; when that address cannot be
-reached, the old `https://drobov1tya.github.io/duskcode-plugins/index.json` is tried
-(it stopped answering when the repository was renamed on 2026-11-18).
+`https://dusk-theory.github.io/duskcode-workshop/index.json`. A mirror saved in
+`config.yml` under `https://drobov1tya.github.io/`, where the repositories lived before
+they moved to the Dusk-Theory organization, is read at `https://dusk-theory.github.io/`.
 The core installs a plugin only when:
 
 - the list is signed (Ed25519) by its source's key: the key built into duskcode for the
@@ -1634,8 +1634,8 @@ Format 3 adds who made each entry, and every entry must give all of it:
   control characters or bidi overrides; `source` is an https address of at most 200.
 - Several authors share `author`, separated by commas, such as `"Duskcode, fuad00"`;
   no name between the commas may be empty. The first one earns the tier: the entry is
-  Official when it is a maintainer (`Duskcode`, `duskcode` or `DroBov1Tya`), whoever
-  follows. Clients show the whole line, "by Duskcode, fuad00". It stays one string so a
+  Official when it is a maintainer (`Duskcode`, `duskcode`, `Dusk-Theory` or
+  `DroBov1Tya`), whoever follows. Clients show the whole line, "by Duskcode, fuad00". It stays one string so a
   duskcode that reads a single name still reads the list (it shows the line and makes
   the entry Verified); an `authors` field would refuse the whole list there.
   The listing carries `source` as `origin`, since `source` names the source there.
@@ -1806,5 +1806,5 @@ package for all, for a script run by an interpreter already on the machine. A `r
 ## Plugins of the store
 
 Telegram and the rest live in their own repository,
-[duskcode-workshop](https://github.com/DroBov1Tya/duskcode-workshop), and install from
+[duskcode-workshop](https://github.com/Dusk-Theory/duskcode-workshop), and install from
 Plugins, Workshop. duskcode ships no plugin in its binary.

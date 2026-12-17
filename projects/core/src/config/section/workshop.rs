@@ -30,6 +30,7 @@ pub struct Mirror {
     /// `a-z0-9-`, shown as the listings' source.
     pub name: String,
     /// The `https` address of its `index.json`.
+    #[serde(deserialize_with = "moved")]
     pub url: String,
     /// Base64 of its Ed25519 public key; a list it does not sign is refused. Empty, or
     /// left out, for an Unverified source whose list nobody signs.
@@ -106,6 +107,22 @@ impl Mirror {
         );
         Ok(())
     }
+}
+
+/// The Pages sites of the repositories that moved to the Dusk-Theory organization; GitHub
+/// does not redirect them, so a mirror saved under the old one is read at the new one.
+const MOVED: (&str, &str) = (
+    "https://drobov1tya.github.io/",
+    "https://dusk-theory.github.io/",
+);
+
+fn moved<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let url = String::deserialize(deserializer)?;
+    let (old, new) = MOVED;
+    Ok(match url.get(..old.len()) {
+        Some(head) if head.eq_ignore_ascii_case(old) => format!("{new}{}", &url[old.len()..]),
+        _ => url,
+    })
 }
 
 /// Lower case letters, digits and `-`, at most `max` of them: safe to show and to sort.
