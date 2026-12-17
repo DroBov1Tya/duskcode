@@ -52,7 +52,7 @@ const MAX_BRANCH_PREFIX: usize = 64;
 
 /// Written above the settings whenever the core saves the file.
 const HEADER: &str = "\
-# dusk_code settings. The core rewrites this file when settings change at runtime,
+# duskcode settings. The core rewrites this file when settings change at runtime,
 # so comments other than this header are not kept. Keep it private (mode 0600).
 ";
 

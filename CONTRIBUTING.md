@@ -41,7 +41,7 @@ then plain Markdown that tells the agent when and how to do the work:
 ---
 name: spike
 description: One sentence on what it does. Use when ... (this is how the agent decides to load it).
-source: "dusk_code"
+source: "Duskcode"
 author: "Your Name"
 license: MIT
 ---

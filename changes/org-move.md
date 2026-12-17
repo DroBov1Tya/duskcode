@@ -1,0 +1,2 @@
+Changed
+The repositories moved to the Dusk-Theory organization: duskcode checks for updates at `Dusk-Theory/duskcode`, reads the Workshop at `https://dusk-theory.github.io/duskcode-workshop/index.json`, and links to the new addresses. A Workshop mirror saved under `https://drobov1tya.github.io/` is read at `https://dusk-theory.github.io/`, and entries by `Dusk-Theory` are Official. The fallback to the old `duskcode-plugins` list address, which no longer answers, is gone.

@@ -1638,7 +1638,7 @@ fn fake_forge(ws: &mut Workspace, sign_in: bool, cx: &mut Context<Workspace>) {
     use dusk_protocol::project::{Forge, ForgeSignIn, RepositoryStatus};
     let host = "github.com".to_owned();
     ws.repository = Some(RepositoryStatus {
-        repository: "dusk_code".to_owned(),
+        repository: "duskcode".to_owned(),
         branch: Some("main".to_owned()),
         forge: if sign_in {
             Forge::SignIn(ForgeSignIn {
@@ -1919,7 +1919,7 @@ fn fake_pulls(ws: &mut Workspace, cx: &mut Context<Workspace>) {
         },
     ];
     ws.repository = Some(RepositoryStatus {
-        repository: "dusk_code".to_owned(),
+        repository: "duskcode".to_owned(),
         branch: Some("pr-status".to_owned()),
         stat: DiffStat {
             files: 23,

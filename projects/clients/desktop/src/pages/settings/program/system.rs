@@ -24,7 +24,7 @@ use crate::{
     workspace::Workspace,
 };
 
-const RELEASES: &str = "https://github.com/DroBov1Tya/dusk_code/releases/tag/";
+const RELEASES: &str = "https://github.com/Dusk-Theory/duskcode/releases/tag/";
 
 pub fn render(ws: &Workspace, page: SettingsPage, cx: &mut Context<Workspace>) -> Div {
     let muted = cx.theme().muted_foreground;

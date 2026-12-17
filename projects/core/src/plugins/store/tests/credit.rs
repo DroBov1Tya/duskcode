@@ -101,6 +101,7 @@ fn several_authors_are_official_when_the_first_is_an_owner() {
         entry("together", &credit("Duskcode, fuad00", "official")),
         entry("theirs-first", &credit("fuad00, Duskcode", "official")),
         entry("spaced", &credit("DroBov1Tya ,someone", "official")),
+        entry("organization", &credit("Dusk-Theory", "official")),
     ]
     .join(", ");
     let official = source(Tier::Official, &entries);
@@ -110,7 +111,15 @@ fn several_authors_are_official_when_the_first_is_an_owner() {
         .iter()
         .map(|item| listing::tier(&official, item))
         .collect();
-    assert_eq!(tiers, [Tier::Official, Tier::Verified, Tier::Official]);
+    assert_eq!(
+        tiers,
+        [
+            Tier::Official,
+            Tier::Verified,
+            Tier::Official,
+            Tier::Official
+        ]
+    );
     assert_eq!(
         listing::authors("Duskcode, fuad00").collect::<Vec<_>>(),
         ["Duskcode", "fuad00"]

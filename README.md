@@ -10,17 +10,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DroBov1Tya/dusk_code/releases/latest"><img src="https://img.shields.io/github/v/release/DroBov1Tya/dusk_code?label=release&color=8b5cf6" alt="Latest release"></a>
-  <a href="https://github.com/DroBov1Tya/dusk_code/actions/workflows/ci.yml"><img src="https://github.com/DroBov1Tya/dusk_code/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Dusk-Theory/duskcode/releases/latest"><img src="https://img.shields.io/github/v/release/Dusk-Theory/duskcode?label=release&color=8b5cf6" alt="Latest release"></a>
+  <a href="https://github.com/Dusk-Theory/duskcode/actions/workflows/ci.yml"><img src="https://github.com/Dusk-Theory/duskcode/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b5cf6" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Linux-8b5cf6" alt="macOS and Linux">
 </p>
 
 <p align="center">
-  <a href="https://drobov1tya.github.io/dusk_code/">Website</a> ·
+  <a href="https://dusk-theory.github.io/duskcode/">Website</a> ·
   <a href="#install">Install</a> ·
-  <a href="https://github.com/DroBov1Tya/dusk_code/releases">Releases</a> ·
-  <a href="https://drobov1tya.github.io/duskcode-workshop/">Plugin Workshop</a> ·
+  <a href="https://github.com/Dusk-Theory/duskcode/releases">Releases</a> ·
+  <a href="https://dusk-theory.github.io/duskcode-workshop/">Plugin Workshop</a> ·
   <a href="docs/features.md">Features</a> ·
   <a href="docs/plugins.md">Write a plugin</a>
 </p>
@@ -39,7 +39,7 @@
   account, and tracing is off by default. Model requests go to the provider you configure.
 - **Extensible.** Plugins bring providers, tools, skills, agents, panels and whole
   interfaces. They install in one click from a signed store, the
-  [Workshop](https://drobov1tya.github.io/duskcode-workshop/), and each runs in a sandbox.
+  [Workshop](https://dusk-theory.github.io/duskcode-workshop/), and each runs in a sandbox.
 - **Readable.** MIT, about one binary per client, agents and skills as Markdown you can edit.
 
 ## A look around
@@ -75,13 +75,13 @@
 macOS arm64 and Linux x86_64 / arm64:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/DroBov1Tya/dusk_code/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Dusk-Theory/duskcode/main/install.sh | sh
 ```
 
 The installer asks what to install: the terminal client, the desktop client, or both.
 `DUSKCODE_INSTALL=tui`, `gui` or `both` answers ahead, for a server or a script. It
 downloads a release build and checks it against the digest GitHub keeps for the release.
-You can also take a build from the [releases page](https://github.com/DroBov1Tya/dusk_code/releases)
+You can also take a build from the [releases page](https://github.com/Dusk-Theory/duskcode/releases)
 or [build from source](#build-from-source).
 
 `/update` installs a newer release; `duskcode remove` uninstalls and asks first.
@@ -140,8 +140,8 @@ account only in its own apps. Claude models work here with an API key.
   servers add tools, with OAuth where the server asks; plugins bring skills, agents,
   providers, hooks, platforms and panels. Each runs in a sandbox, never sees your keys
   and installs in one click from the signed store, the
-  [Workshop](https://drobov1tya.github.io/duskcode-workshop/); its plugins, Telegram
-  among them, live in [duskcode-workshop](https://github.com/DroBov1Tya/duskcode-workshop)
+  [Workshop](https://dusk-theory.github.io/duskcode-workshop/); its plugins, Telegram
+  among them, live in [duskcode-workshop](https://github.com/Dusk-Theory/duskcode-workshop)
   ([writing one](docs/plugins.md)).
 - **Memory you can read**: notes per project and about you, as plain files. A temporary
   chat is kept in memory only and leaves nothing on disk.

@@ -859,3 +859,26 @@ fn a_preset_sets_exactly_its_settings() {
     assert_eq!(full.approvals, ApprovalPolicy::FullAccess);
     assert!(full.hide_keys && full.record_changes);
 }
+
+#[test]
+fn a_mirror_saved_on_the_old_pages_site_is_read_at_the_new_one() {
+    let config = parse(
+        "providers: {}\nworkshop:\n  sources:\n    \
+         - name: old\n      url: https://DroBov1Tya.github.io/duskcode-workshop/index.json\n    \
+         - name: other\n      url: https://example.com/drobov1tya.github.io/index.json\n",
+    )
+    .unwrap();
+    let urls: Vec<&str> = config
+        .workshop()
+        .sources
+        .iter()
+        .map(|m| m.url.as_str())
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            "https://dusk-theory.github.io/duskcode-workshop/index.json",
+            "https://example.com/drobov1tya.github.io/index.json",
+        ]
+    );
+}

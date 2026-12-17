@@ -294,28 +294,28 @@ mod tests {
 
     #[test]
     fn only_a_link_under_the_prefix_has_a_number() {
-        let prefix = "https://github.com/DroBov1Tya/dusk_code/pull/";
-        let base = "https://github.com/DroBov1Tya/dusk_code/pull";
+        let prefix = "https://github.com/Dusk-Theory/duskcode/pull/";
+        let base = "https://github.com/Dusk-Theory/duskcode/pull";
         assert_eq!(pull_number(&format!("{base}/13"), prefix), Some(13));
         assert_eq!(pull_number(&format!("{base}/13/files"), prefix), Some(13));
         assert_eq!(pull_number(&format!("{base}/13#top"), prefix), Some(13));
         assert_eq!(pull_number(&format!("{base}/13?x=1"), prefix), Some(13));
         assert_eq!(
-            pull_number("https://github.com/drobov1tya/DUSK_CODE/pull/7", prefix),
+            pull_number("https://github.com/dusk-theory/DUSKCODE/pull/7", prefix),
             Some(7)
         );
         for other in [
             "https://github.com/someone/else/pull/13".to_owned(),
-            "https://github.com/DroBov1Tya/dusk_code_fork/pull/13".to_owned(),
-            "https://github.com/DroBov1Tya/dusk/pull/13".to_owned(),
-            "http://github.com/DroBov1Tya/dusk_code/pull/13".to_owned(),
-            "https://github.com.evil.com/DroBov1Tya/dusk_code/pull/13".to_owned(),
-            "https://gitlab.com/DroBov1Tya/dusk_code/pull/13".to_owned(),
+            "https://github.com/Dusk-Theory/duskcode-fork/pull/13".to_owned(),
+            "https://github.com/Dusk-Theory/dusk/pull/13".to_owned(),
+            "http://github.com/Dusk-Theory/duskcode/pull/13".to_owned(),
+            "https://github.com.evil.com/Dusk-Theory/duskcode/pull/13".to_owned(),
+            "https://gitlab.com/Dusk-Theory/duskcode/pull/13".to_owned(),
             format!("{base}/"),
             format!("{base}/0"),
             format!("{base}/12a"),
             format!("{base}/99999999999999999999"),
-            "https://github.com/DroBov1Tya/dusk_code/issues/13".to_owned(),
+            "https://github.com/Dusk-Theory/duskcode/issues/13".to_owned(),
             "é".to_owned(),
         ] {
             assert_eq!(pull_number(&other, prefix), None, "{other}");

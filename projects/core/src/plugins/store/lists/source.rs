@@ -23,11 +23,8 @@ use super::super::{
 };
 use crate::{config::Mirror, init::paths::Paths};
 
-/// The official list; the old address is tried when this one cannot be reached.
-const OFFICIAL_URLS: [&str; 2] = [
-    "https://drobov1tya.github.io/duskcode-workshop/index.json",
-    "https://drobov1tya.github.io/duskcode-plugins/index.json",
-];
+/// The official list.
+const OFFICIAL_URL: &str = "https://dusk-theory.github.io/duskcode-workshop/index.json";
 /// Another official list, such as a fork's, for trying a store; it is still checked
 /// against the key built in, so it cannot bring an unsigned plugin.
 const INDEX_ENV: &str = "DUSKCODE_STORE_URL";
@@ -170,26 +167,12 @@ pub fn seen(mirrors: &[Mirror], source: &str, name: &str) -> Result<Seen> {
 }
 
 async fn read_official() -> Result<(String, Index)> {
-    let urls = match std::env::var(INDEX_ENV) {
-        Ok(url) => vec![url],
-        Err(_) => OFFICIAL_URLS.map(str::to_owned).to_vec(),
-    };
-    let mut last = anyhow!("no address for the official list");
-    for url in urls {
-        // Only a list that cannot be reached falls back; one that arrives is checked
-        // and its error stands.
-        match fetch_signed(&url).await {
-            Ok((json, signature)) => {
-                let index = index::verify(&json, &signature, index::PUBLIC_KEY, Utc::now())?;
-                return Ok((url, index));
-            }
-            Err(error) => {
-                tracing::warn!("the official list at {url} cannot be read: {error:#}");
-                last = error;
-            }
-        }
-    }
-    Err(last)
+    let url = std::env::var(INDEX_ENV).unwrap_or_else(|_| OFFICIAL_URL.to_owned());
+    let (json, signature) = fetch_signed(&url).await.inspect_err(|error| {
+        tracing::warn!("the official list at {url} cannot be read: {error:#}")
+    })?;
+    let index = index::verify(&json, &signature, index::PUBLIC_KEY, Utc::now())?;
+    Ok((url, index))
 }
 
 /// What the list at `url` holds, checked with `key` exactly as a mirror's is, without
