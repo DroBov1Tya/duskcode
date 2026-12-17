@@ -167,8 +167,8 @@ jobs:
           rustup default "$TOOLCHAIN"
       - name: cargo-deny
         env:
-          VERSION: "0.20.2"
-          SHA256: 9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f
+          VERSION: "0.22.3"
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
         run: |
           name="cargo-deny-$VERSION-x86_64-unknown-linux-musl"
           curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/deny.tar.gz" \
@@ -189,8 +189,8 @@ jobs:
           persist-credentials: false
       - name: osv-scanner
         env:
-          VERSION: v2.7.0
-          SHA256: 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
+          VERSION: v2.8.0
+          SHA256: 8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494
         run: |
           curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/osv-scanner" \
             "https://github.com/google/osv-scanner/releases/download/$VERSION/osv-scanner_linux_amd64"

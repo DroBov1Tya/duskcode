@@ -8,7 +8,7 @@ WebSocket per browser to the core.
 ## Running it
 
 ```sh
-scripts/build-web.sh                 # wasm32 target, trunk 0.21.14, writes projects/clients/browser/dist
+scripts/build-web.sh                 # wasm32 target, trunk 0.22.2, writes projects/clients/browser/dist
 cargo +1.100.0 run -p dusk_tui -- --web            # serves 127.0.0.1:8080
 cargo +1.100.0 run -p dusk_tui -- --web --port 9000
 ```
