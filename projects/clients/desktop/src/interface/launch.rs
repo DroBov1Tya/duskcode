@@ -209,7 +209,7 @@ fn open_window(events: mpsc::UnboundedReceiver<Event>, then: Then, cx: &mut App)
         launcher.status.clone(),
     );
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(size(px(1440.), px(900.)), cx)),
+        window_bounds: Some(WindowBounds::centered(None, size(px(1440.), px(900.)), cx)),
         titlebar: Some(TitlebarOptions {
             title: Some("duskcode".into()),
             ..Default::default()
@@ -221,25 +221,33 @@ fn open_window(events: mpsc::UnboundedReceiver<Event>, then: Then, cx: &mut App)
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| Workspace::new(core, home, events, status, window, cx))
     });
-    let (window, workspace) = match opened {
-        Ok(opened) => opened,
-        Err(error) => {
-            tracing::error!("cannot open the window: {error:#}");
-            cx.quit();
-            return;
-        }
-    };
-    let launcher = cx.global_mut::<Launcher>();
-    launcher.window = Some((window, workspace.clone()));
-    if std::mem::take(&mut launcher.hidden) {
-        platform::dock::show(true);
-        cx.activate(true);
-    }
-    let _ = window.update(cx, |_, window, cx| {
-        workspace.update(cx, |ws, cx| ws.after_opening(then, window, cx));
-    });
-    #[cfg(feature = "screenshot")]
-    crate::dev::screenshot::run((window, workspace), cx);
+    // The window opens asynchronously; until it has, `events` being taken marks it as
+    // opening.
+    cx.spawn(async move |cx| {
+        let opened = opened.await;
+        cx.update(|cx| {
+            let (window, workspace) = match opened {
+                Ok(opened) => opened,
+                Err(error) => {
+                    tracing::error!("cannot open the window: {error:#}");
+                    cx.quit();
+                    return;
+                }
+            };
+            let launcher = cx.global_mut::<Launcher>();
+            launcher.window = Some((window, workspace.clone()));
+            if std::mem::take(&mut launcher.hidden) {
+                platform::dock::show(true);
+                cx.activate(true);
+            }
+            let _ = window.update(cx, |_, window, cx| {
+                workspace.update(cx, |ws, cx| ws.after_opening(then, window, cx));
+            });
+            #[cfg(feature = "screenshot")]
+            crate::dev::screenshot::run((window, workspace), cx);
+        });
+    })
+    .detach();
 }
 
 /// The app was started again while it runs: with no window of its own, it opens the

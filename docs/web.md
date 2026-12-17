@@ -9,8 +9,8 @@ WebSocket per browser to the core.
 
 ```sh
 scripts/build-web.sh                 # wasm32 target, trunk 0.21.14, writes projects/clients/browser/dist
-cargo +1.99.1 run -p dusk_tui -- --web            # serves 127.0.0.1:8080
-cargo +1.99.1 run -p dusk_tui -- --web --port 9000
+cargo +1.100.0 run -p dusk_tui -- --web            # serves 127.0.0.1:8080
+cargo +1.100.0 run -p dusk_tui -- --web --port 9000
 ```
 
 `--port N` chooses the port (default 8080); a busy port is an error, never a silent switch. `--web` prints an address such as `http://127.0.0.1:8080/#<token>` before the terminal screen

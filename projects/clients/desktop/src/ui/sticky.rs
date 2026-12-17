@@ -17,14 +17,6 @@ pub struct Sticky {
     child: AnyElement,
 }
 
-impl IntoElement for Sticky {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for Sticky {
     type RequestLayoutState = ();
     type PrepaintState = ();

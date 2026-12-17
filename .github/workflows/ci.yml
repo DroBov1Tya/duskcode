@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  TOOLCHAIN: "1.99.1" # the desktop client needs a newer Rust than 1.95; see CONTRIBUTING.md
+  TOOLCHAIN: "1.100.0" # the desktop client needs a newer Rust than 1.95; see CONTRIBUTING.md
 
 jobs:
   fmt:

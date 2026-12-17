@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  TOOLCHAIN: "1.99.1" # the same as ci.yml, so a release is built by the compiler CI tested
+  TOOLCHAIN: "1.100.0" # the same as ci.yml, so a release is built by the compiler CI tested
 
 jobs:
   # Which kind of release this is, and which programs it builds.
