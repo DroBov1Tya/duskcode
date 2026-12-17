@@ -181,14 +181,17 @@ impl Workspace {
                                     ),
                             );
                         }
-                        // A bubble hugs its words, so its width comes from them. The rows
-                        // of a markdown list, quote or table are sized that way with their
-                        // words on one line, and wrap only afterwards: the bubble was then
-                        // drawn taller than the room the list gave its row, and the row
-                        // after it (the live line of the turn) stood over its last lines.
-                        // Such a message takes the full width instead, which is definite.
+                        // A bubble hugs its words, so its width comes from them, but only
+                        // while each line stands whole: the text view lays words that wrap
+                        // out at another width than the one it paints them at, so the bubble
+                        // was drawn taller than the room the list gave its row, and the rows
+                        // after it (the live line of the turn, the answer) stood over its
+                        // last lines. A message whose words wrap, or with a list, a quote or
+                        // a table, whose rows are sized with their words on one line, takes
+                        // the full width instead, which is definite.
                         let shown_text = user_text(text);
-                        let wide = wraps_late(&shown_text);
+                        let wide = wraps_late(&shown_text)
+                            || wraps(&shown_text, bubble_room(self.reading_width), cx);
                         let row = div()
                             .id(group.clone())
                             .group(group)
@@ -237,12 +240,12 @@ impl Workspace {
                                 )
                             }))
                             .child(tools);
-                        // A definite width up to 600: the bubble is capped by the lane
-                        // as well, so on a narrow column it wraps instead of spilling
+                        // A definite width up to `SENT_WIDTH`: the bubble is capped by the
+                        // lane as well, so on a narrow column it wraps instead of spilling
                         // left over the sidebar. The hover group stays on the bubble.
                         div()
                             .w_full()
-                            .max_w(px(600.))
+                            .max_w(px(SENT_WIDTH))
                             .self_end()
                             .flex()
                             .flex_col()
@@ -451,6 +454,32 @@ pub(super) struct Place {
 
 /// The air between the end of one turn and the message that opens the next.
 const TURN_GAP: f32 = crate::ui::size::GAP_XXL;
+
+/// The widest a sent message stands.
+const SENT_WIDTH: f32 = 600.;
+/// A sent message's bubble around its words: its padding and its border, each side.
+const BUBBLE_EDGE: f32 = 16. + 1.;
+
+/// The width a sent message's words have in its bubble, in a lane `reading_width` wide.
+fn bubble_room(reading_width: f32) -> f32 {
+    reading_width.min(SENT_WIDTH) - 2. * BUBBLE_EDGE
+}
+
+/// Whether a line of `text`, as written, is wider than `room` in the chat's font, so its
+/// words wrap. A letter the font lacks counts as wide as the font is tall.
+fn wraps(text: &str, room: f32, cx: &App) -> bool {
+    let theme = cx.theme();
+    let system = cx.text_system();
+    let face = system.resolve_font(&font(theme.font_family.clone()));
+    let size = theme.font_size;
+    text.lines().any(|line| {
+        let width: f32 = line
+            .chars()
+            .map(|c| f32::from(system.advance(face, size, c).map_or(size, |a| a.width)))
+            .sum();
+        width > room
+    })
+}
 
 /// Whether the markdown of `text` has a block whose rows find their height only once
 /// their width is set: a list, a quote or a table. Told by how a line starts.

@@ -50,13 +50,6 @@ impl Wash {
         self
     }
 
-    /// Fades in and out over `whole` each way, for a fill on something read rather than
-    /// a row aimed at, such as a link in the text, which lights more softly.
-    pub fn paced(mut self, whole: Duration) -> Self {
-        self.pace = (whole, whole);
-        self
-    }
-
     /// Covers the row's 1 px edge too, as the row's own background would: for a row that
     /// keeps a clear border for its focus ring.
     pub fn over_edge(self) -> Self {

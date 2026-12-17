@@ -5,20 +5,12 @@
 //! One scheme of our own: a path in code, such as `src/main.rs:42` or `/tmp/chart.png`,
 //! becomes such a link. Text of a third party, such as a pack's, is drawn with
 //! `Links::Web`: only web and mail links, never a file.
-//! A link with words of its own says where it goes under the pointer (`LinkPreview`).
-
-use crate::ui::{OwnsPress, Reported};
-use std::time::Duration;
+//! A link says where it goes under the pointer (`tooltip`).
 
 use gpui_kit::{
     component::{
-        ActiveTheme, IconName, Sizable,
-        button::{Button, ButtonVariants},
-        hover_card::HoverCard,
-        text::{
-            InlineElement, InlineRenderContext, MarkdownNode, MarkdownParseContext, MarkdownPlugin,
-            TextView, TextViewState, markdown_ast,
-        },
+        ActiveTheme, IconName,
+        text::{TextView, TextViewState},
         tooltip::Tooltip,
     },
     prelude::FluentBuilder,
@@ -26,10 +18,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    ui::{
-        Type,
-        widgets::{self, Focusable},
-    },
+    ui::{Type, widgets},
     workspace::Workspace,
 };
 
@@ -109,6 +98,7 @@ fn view(view: TextView, links: Links) -> TextView {
                 Route::None => tracing::warn!("a link of another scheme was not opened"),
             }
         })
+        .link_tooltip(move |url, window, cx| tooltip(url, links, window, cx))
         .image_source(|uri| {
             if is_web(uri.as_ref()) {
                 ImageSource::from(uri.clone())
@@ -119,11 +109,38 @@ fn view(view: TextView, links: Links) -> TextView {
         })
 }
 
-/// A link with words of its own, `[label](target)`, drawn as one piece so the pointer
-/// over it can show where it goes: a file's or folder's full path in a tooltip, and a web
+/// Says under the pointer where a link goes: a file's or folder's full path, and a web
 /// page's site, title and description in a card (`appearance.link_previews`), which the
-/// core reads as text. A bare address that names a pull request is its chip instead.
-pub(super) struct LinkPreview;
+/// core reads as text; any other address as it is. The link stays the view's own text,
+/// which wraps like the words around it: drawn as one piece, as it was, a link wider than
+/// the line ran past the message's edge, and the message was drawn taller than its row.
+fn tooltip(url: &SharedString, links: Links, window: &mut Window, cx: &mut App) -> AnyView {
+    match route(url, links) {
+        Route::File(path) => {
+            if let Some(workspace) = Workspace::of(window, cx) {
+                let asked = path.clone();
+                window.defer(cx, move |_, cx| {
+                    workspace.update(cx, |ws, cx| ws.ask_link(&asked, cx));
+                });
+            }
+            Tooltip::element(move |window, cx| {
+                Workspace::of(window, cx)
+                    .map_or_else(|| path.clone(), |ws| ws.read(cx).link_path(&path, cx))
+            })
+            .build(window, cx)
+        }
+        Route::Web
+            if is_web(url)
+                && Workspace::of(window, cx).is_some_and(|ws| ws.read(cx).status.link_previews) =>
+        {
+            let asked = url.to_string();
+            window.defer(cx, move |window, cx| ask(&asked, window, cx));
+            let url = url.to_string();
+            Tooltip::element(move |_, cx| card(&url, cx)).build(window, cx)
+        }
+        _ => Tooltip::new(url.clone()).build(window, cx),
+    }
+}
 
 /// The cards' text by address, as the core answered; none while it reads or when the page
 /// says nothing of itself. The core keeps answers too; this keeps the window from asking
@@ -135,161 +152,6 @@ impl Global for Previews {}
 
 /// The most addresses kept; past it the window forgets them all and asks again.
 const MAX_PREVIEWS: usize = 256;
-
-/// The longest label, in characters, drawn as one piece. The text view lays such a piece
-/// out whole on one line and never breaks it, so a longer one, such as a long address,
-/// ran past the message's right edge. Past this it is the view's own link, which wraps
-/// like the words around it and opens the same way, without the tooltip or the card.
-pub(super) const WHOLE_CHARS: usize = 64;
-
-impl MarkdownPlugin for LinkPreview {
-    fn name(&self) -> &str {
-        "dusk-link-preview"
-    }
-
-    fn parse(
-        &self,
-        node: &markdown_ast::Node,
-        _: &MarkdownParseContext<'_>,
-    ) -> Option<MarkdownNode> {
-        let markdown_ast::Node::Link(link) = node else {
-            return None;
-        };
-        let [markdown_ast::Node::Text(label)] = link.children.as_slice() else {
-            return None;
-        };
-        if label.value.chars().count() > WHOLE_CHARS {
-            return None;
-        }
-        let target = match route(&link.url, Links::Paths) {
-            Route::File(path) => Target::File(path),
-            Route::Web if is_web(&link.url) => Target::Web(link.url.clone()),
-            _ => return None,
-        };
-        // Two links to one place in a text are two elements.
-        let at = link
-            .position
-            .as_ref()
-            .map_or(0, |position| position.start.offset);
-        Some(MarkdownNode::new(self.name(), (target, at)).text(label.value.clone()))
-    }
-
-    fn render_inline(
-        &self,
-        node: &MarkdownNode,
-        _: &InlineRenderContext,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Option<InlineElement> {
-        let (target, at) = node.data::<(Target, usize)>()?;
-        let label = node.as_text().to_owned();
-        let id = SharedString::from(format!("link-{at}-{}", target.address()));
-        if let Target::Web(url) = target
-            && label == *url
-            && let Some(chip) = super::pull_link::for_url(url, window, cx)
-        {
-            let url = url.clone();
-            return Some(InlineElement::new(
-                div()
-                    .id(id)
-                    .focusable_row(cx)
-                    .owns_press()
-                    .role(Role::Link)
-                    .on_press("chat.pull_link", move |event, _, cx| {
-                        if primary(event) {
-                            cx.open_url(&url);
-                        }
-                    })
-                    .child(chip),
-            ));
-        }
-        let opened = target.clone();
-        let link = cx.theme().link;
-        let trigger = div()
-            .id(id.clone())
-            .focusable_row(cx)
-            .role(Role::Link)
-            .relative()
-            .rounded_sm()
-            .text_color(link)
-            .underline()
-            .cursor_pointer()
-            // Lit softly under the pointer, faded in and out rather than switched.
-            .child(
-                crate::ui::hover::wash(link.opacity(0.14))
-                    .paced(crate::ui::motion::LINK_HOVER)
-                    .over_edge()
-                    .rounded_sm(),
-            )
-            .child(label)
-            .on_press("chat.link", move |event, window, cx| {
-                if !primary(event) {
-                    return;
-                }
-                match &opened {
-                    Target::Web(url) => cx.open_url(url),
-                    Target::File(path) => match Workspace::of(window, cx) {
-                        Some(workspace) => workspace.update(cx, |ws, cx| {
-                            ws.open_link(path, event.modifiers().platform, cx)
-                        }),
-                        None => tracing::warn!("a file link was clicked outside the workspace"),
-                    },
-                }
-            });
-        let url = match target {
-            Target::File(path) => {
-                let (asked, path) = (path.clone(), path.clone());
-                let trigger = trigger
-                    .on_hover(move |hovered, window, cx| {
-                        if *hovered && let Some(workspace) = Workspace::of(window, cx) {
-                            workspace.update(cx, |ws, cx| ws.ask_link(&asked, cx));
-                        }
-                    })
-                    .tooltip(move |window, cx| {
-                        let full = Workspace::of(window, cx)
-                            .map_or_else(|| path.clone(), |ws| ws.read(cx).link_path(&path, cx));
-                        Tooltip::new(full).build(window, cx)
-                    });
-                return Some(InlineElement::new(trigger));
-            }
-            Target::Web(url) => url.clone(),
-        };
-        let shown = Workspace::of(window, cx).is_some_and(|ws| ws.read(cx).status.link_previews);
-        if !shown {
-            return Some(InlineElement::new(trigger));
-        }
-        let asked = url.clone();
-        Some(InlineElement::new(
-            HoverCard::new(id)
-                .anchor(Anchor::TopLeft)
-                .open_delay(Duration::from_millis(400))
-                .trigger(trigger)
-                .on_open_change(move |open, window, cx| {
-                    if *open {
-                        ask(&asked, window, cx);
-                    }
-                })
-                .content(move |_, _, cx| card(&url, cx)),
-        ))
-    }
-}
-
-/// Where a link goes.
-#[derive(Clone)]
-enum Target {
-    /// A path, as written: the workspace resolves it.
-    File(String),
-    Web(String),
-}
-
-impl Target {
-    fn address(&self) -> &str {
-        match self {
-            Self::File(path) => path,
-            Self::Web(url) => url,
-        }
-    }
-}
 
 /// Asks the core for `url`'s preview once; the card is drawn again when it comes.
 fn ask(url: &str, window: &mut Window, cx: &mut App) {
@@ -320,8 +182,8 @@ fn ask(url: &str, window: &mut Window, cx: &mut App) {
     });
 }
 
-/// The card under the pointer: the site and a way to open it, then what the page says of
-/// itself, as text.
+/// The card under the pointer: the site, then what the page says of itself, as text. A
+/// click on the link opens the page.
 fn card(url: &str, cx: &App) -> Div {
     let theme = cx.theme();
     let host = site_of(url);
@@ -329,7 +191,6 @@ fn card(url: &str, cx: &App) -> Div {
         .try_global::<Previews>()
         .and_then(|previews| previews.0.get(url))
         .and_then(Option::as_ref);
-    let opened = url.to_owned();
     let site = div()
         .flex()
         .flex_row()
@@ -346,23 +207,11 @@ fn card(url: &str, cx: &App) -> Div {
                 .small()
                 .text_color(theme.muted_foreground)
                 .child(host.to_owned()),
-        )
-        .child(
-            Button::new("link-preview-open")
-                .ghost()
-                .small()
-                .label("Open")
-                .icon(IconName::ExternalLink)
-                .on_press("chat.link_preview_open", move |_, _, cx| {
-                    cx.open_url(&opened)
-                }),
         );
     div()
         .w(px(340.))
         .flex()
         .flex_col()
-        // The card is drawn inside the link and would take its underline and color.
-        .text_decoration_0()
         .text_color(theme.foreground)
         .child(site)
         .children(preview.map(|preview| {

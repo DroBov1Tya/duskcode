@@ -27,6 +27,10 @@ use crate::{
 };
 
 const NODE: &str = "dusk-pull";
+/// The longest address drawn as a chip, in characters. Until the core answers, the chip's
+/// place is the address as one piece, which the text view narrows to fit the line; a longer
+/// one is left to wrap as the link it is.
+const CHIP_URL_CHARS: usize = 64;
 /// Longer titles are cut in the chip; the card has the whole.
 const CHIP_TITLE_CHARS: usize = 48;
 
@@ -61,13 +65,11 @@ pub fn extensions(marked: bool) -> MarkdownExtensions {
     static PLAIN: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
         MarkdownExtensions::default()
             .plugin(PullLink)
-            .plugin(super::links::LinkPreview)
             .plugin(super::keys::KeyChip)
     });
     static MARKED: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
         super::marks::extensions()
             .plugin(PullLink)
-            .plugin(super::links::LinkPreview)
             .plugin(super::keys::KeyChip)
     });
     if marked {
@@ -154,14 +156,20 @@ pub(super) fn for_url(url: &str, window: &mut Window, cx: &mut App) -> Option<An
     None
 }
 
+/// Whether `url` has the shape of a pull request's page: a number after a forge's word for
+/// them (`pull`, `pulls`, `pull-requests`, `merge_requests`). Any other address stays the
+/// link it is, which wraps, rather than a piece narrowed to fit the line.
 fn candidate(url: &str) -> bool {
     let path = url.split(['#', '?']).next().unwrap_or_default();
-    // A longer one is left to wrap as the link it is: a chip's fallback is one piece.
+    let segments: Vec<&str> = path.split('/').collect();
     url.starts_with("https://")
-        && url.chars().count() <= super::links::WHOLE_CHARS
-        && path
-            .split('/')
-            .any(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        && url.chars().count() <= CHIP_URL_CHARS
+        && segments.windows(2).any(|pair| {
+            let word = pair[0].to_ascii_lowercase();
+            (word.contains("pull") || word.contains("merge"))
+                && !pair[1].is_empty()
+                && pair[1].bytes().all(|b| b.is_ascii_digit())
+        })
 }
 
 /// The chip in the line, with the card under the pointer.
@@ -320,5 +328,27 @@ impl Workspace {
                 cx.refresh_windows();
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::candidate;
+
+    #[test]
+    fn only_an_address_shaped_as_a_pull_request_becomes_a_chip() {
+        assert!(candidate("https://github.com/owner/repo/pull/152"));
+        assert!(candidate(
+            "https://gitlab.com/owner/repo/-/merge_requests/7"
+        ));
+        assert!(candidate(
+            "https://codeberg.org/owner/repo/pulls/3#issuecomment-1"
+        ));
+        // A number elsewhere in an address is a year, a page, an issue: the link wraps.
+        assert!(!candidate(
+            "https://example.com/notes/2026/updates-for-linux-phones-v2"
+        ));
+        assert!(!candidate("https://github.com/owner/repo/issues/152"));
+        assert!(!candidate("http://github.com/owner/repo/pull/152"));
     }
 }
