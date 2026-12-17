@@ -71,5 +71,8 @@ libc = "0.2"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSButton", "NSCell", "NSControl", "NSWorkspace", "libc"] }
 
 [dev-dependencies]
+# The bridge tracing-subscriber installs, and the crate it bridges, for the logs' test.
+log = "0.4"
+tracing-log = "0.2"
 proptest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

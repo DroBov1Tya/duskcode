@@ -28,7 +28,7 @@ clap = "4"
 proptest = "1"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "env-filter"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "env-filter", "tracing-log"] }
 uuid = { version = "1", features = ["v4", "v7"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "macros", "migrate"] }
 parking_lot = "0.13"
