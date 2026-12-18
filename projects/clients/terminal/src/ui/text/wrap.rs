@@ -86,6 +86,9 @@ pub fn chars(text: &str, width: usize) -> Vec<String> {
 
 /// Cuts text to `width` columns, ending with an ellipsis when it was longer.
 pub fn clip(text: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
     if text.width() <= width {
         return text.to_owned();
     }

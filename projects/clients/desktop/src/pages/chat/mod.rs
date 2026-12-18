@@ -280,7 +280,11 @@ fn to_bottom(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -
         cx,
     )?;
     let button = end_button("to-bottom", cx.listener(|ws, _, _, cx| ws.glide_to_end(cx)))
-        // Over the box, not under it: the transcript runs on under the box's top.
+        // Use the existing gutter above the context ring. The middle of
+        // a long line stays readable and selectable all the way to the box.
+        .pl(px(ws.reading_width
+            + composer::MARGIN
+            + crate::ui::size::GAP_S))
         .bottom(px(12. + UNDER));
     Some(shown.dress(button, motion::RISE))
 }
@@ -316,6 +320,7 @@ fn end_button(
         .justify_center()
         .child(
             Button::new(id)
+                .secondary()
                 .rounded(gpui_kit::component::button::ButtonRounded::Size(px(999.)))
                 .icon(IconName::ArrowDown)
                 .tooltip("To the newest message")

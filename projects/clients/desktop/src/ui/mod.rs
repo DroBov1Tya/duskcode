@@ -19,6 +19,7 @@ pub mod layout;
 pub mod motion;
 pub mod reported;
 pub mod selection;
+pub mod smooth;
 pub mod sticky;
 pub mod theme;
 pub mod widgets;

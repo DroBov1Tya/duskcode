@@ -266,7 +266,7 @@ fn item(
     let theme = cx.theme();
     let (hover, selected) = (theme.list_hover, theme.list_active);
     let color = if active {
-        theme.foreground
+        theme.primary
     } else {
         theme.muted_foreground
     };

@@ -194,13 +194,17 @@ mod tests {
         );
         // The markdown draws the chip as a label of its own.
         let drawn = crate::ui::text::markdown::render(&mark(text), 200);
-        assert!(
-            drawn[0]
-                .spans
-                .iter()
-                .any(|span| span.content.contains("#12 merged") && span.style.bg.is_some()),
-            "{drawn:?}"
-        );
+        if crate::ui::theme::no_color() {
+            assert!(drawn[0].to_string().contains("[#12 merged]"));
+        } else {
+            assert!(
+                drawn[0]
+                    .spans
+                    .iter()
+                    .any(|span| span.content.contains("#12 merged") && span.style.bg.is_some()),
+                "{drawn:?}"
+            );
+        }
         let plain = "no links here";
         assert!(matches!(mark(plain), Cow::Borrowed(_)));
         let before = stamp();

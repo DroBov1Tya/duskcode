@@ -54,7 +54,7 @@ pub fn handle(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Stateful<Di
     let (_, pins) = shown_pins(ws)?;
     let theme = cx.theme();
     let (surface, muted, accent, border, raised) = (
-        theme.muted,
+        theme.background,
         theme.muted_foreground,
         theme.primary,
         theme.border,
@@ -79,7 +79,7 @@ pub fn handle(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Stateful<Di
             .gap_1()
             .bg(surface)
             .border_b_1()
-            .border_color(border)
+            .border_color(border.opacity(0.55))
             .cursor_pointer()
             .hover(move |bar| bar.bg(raised))
             .press(raised, cx)
@@ -87,7 +87,8 @@ pub fn handle(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Stateful<Di
             .child(
                 div()
                     .meta()
-                    .text_color(muted)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(muted.blend(theme.foreground.opacity(0.32)))
                     .child(format!("{} pinned", pins.len())),
             )
             .child(

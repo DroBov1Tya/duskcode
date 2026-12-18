@@ -19,7 +19,7 @@ pub use marks::{AGENTS_BUTTON, SIDE_MARK, agents_button, mic_button};
 pub use suggest::{PLACEHOLDER, show_suggestion};
 
 use crate::ui::Type;
-use crate::ui::elevation::{Elevation, Level, shadows};
+use crate::ui::elevation::{Level, shadows};
 use dusk_protocol::text::ListKey;
 use gpui_kit::{
     component::{
@@ -153,13 +153,17 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
     let hint = suggest::tab_hint(ws, cx);
     // Written in, the box takes on a soft glow that comes and goes over a moment; its edge
     // keeps the plain border, so nothing lights up by itself.
-    let lit = crate::ui::motion::toward(
-        "composer-lit",
-        if writing { 1. } else { 0. },
-        LIGHT,
-        window,
-        cx,
-    );
+    let lit = if ws.status.composer_glow {
+        crate::ui::motion::toward(
+            "composer-lit",
+            if writing { 1. } else { 0. },
+            LIGHT,
+            window,
+            cx,
+        )
+    } else {
+        0.
+    };
     let edge = cx.theme().border;
     let band = panel::panel(ws, edge, window, cx);
     let tab = panel::tab(ws, edge, window, cx);
@@ -172,7 +176,7 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
         lift.retain(|shadow| !shadow.inset);
     }
     // The glow is the user's to switch off (`appearance.composer_glow`).
-    if ws.status.composer_glow && lit > 0. {
+    if lit > 0. {
         lift.push(BoxShadow {
             color: accent.opacity(0.14 * lit),
             offset: point(px(0.), px(0.)),
@@ -186,10 +190,16 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
         .flex_col()
         .rounded(px(crate::ui::radius::XL))
         .when(band.is_some(), |card| card.rounded_t_none())
-        .elevation(Level::Raised, cx)
-        .border_color(edge)
+        .border_1()
+        .border_color(transparent_black())
         .shadow(lift)
         .relative()
+        .child(
+            crate::ui::smooth::Shape::Composer {
+                joined: band.is_some(),
+            }
+            .surface(cx.theme().muted, cx.theme().muted.blend(edge)),
+        )
         // Menus fade in and settle as they open.
         .children(mentions.map(|menu| {
             crate::ui::widgets::on_top(crate::ui::widgets::appear("composer-menu-in", menu))

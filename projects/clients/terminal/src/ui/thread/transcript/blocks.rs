@@ -11,7 +11,7 @@ use crate::ui::thread::{
     loader::{Loader, agent_name, identity},
     markdown,
     theme::{
-        ACCENT, DONE, DOT, FAILED, FOLDED, GUTTER, NEGATIVE, POSITIVE, RAISED, TEXT, TEXT_MUTED,
+        ACCENT, DONE, DOT, FAILED, FOLDED, GUTTER, NEGATIVE, POSITIVE, SENT, TEXT, TEXT_MUTED,
         TEXT_SOFT, TOOL, UNFOLDED, USER_BAR, bold, dim, fg, step_glyph, thought,
     },
     wrap,
@@ -52,7 +52,7 @@ pub(super) fn from_agent(
 /// A sent message on a soft card behind its bar, with a row of air above and below;
 /// each pasted block is one line until opened.
 pub(super) fn user(text: &str, open: bool, width: usize) -> Vec<Line<'static>> {
-    let bar = || Span::styled(format!(" {USER_BAR} "), fg(TEXT_MUTED));
+    let bar = || Span::styled(format!(" {USER_BAR} "), fg(ACCENT));
     let mut lines = vec![Line::from(bar())];
     for part in paste::split(text) {
         match part {
@@ -160,11 +160,11 @@ fn card(lines: Vec<Line<'static>>, width: usize) -> Vec<Line<'static>> {
                 .spans
                 .into_iter()
                 .map(|span| {
-                    let style = span.style.bg(RAISED);
+                    let style = fg(TEXT).patch(span.style).bg(SENT);
                     span.style(style)
                 })
                 .collect();
-            spans.push(Span::styled(" ".repeat(pad), Style::new().bg(RAISED)));
+            spans.push(Span::styled(" ".repeat(pad), Style::new().bg(SENT)));
             Line::from(spans)
         })
         .collect()
