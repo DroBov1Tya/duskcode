@@ -78,6 +78,9 @@ const STAR: [&str; 10] = [
 /// while the text itself arrives, the turn waits for the user or the provider holds it.
 fn doing(app: &App, activity: &Activity) -> (&'static str, ratatui::style::Color, String) {
     use dusk_protocol::thread::WorkKind;
+    if !app.approvals.is_empty() || app.poll.is_some() {
+        return ("?", ACCENT, "waiting for you".into());
+    }
     // What the thread itself never says: a fork being described.
     if *activity == Activity::Forking {
         let what = "describing the thread for a fork".to_owned();

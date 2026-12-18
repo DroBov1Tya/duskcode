@@ -127,9 +127,8 @@ pub fn chat_row(
         );
     let prefix = "chat";
     let fading = ws.fading.contains(&thread.id);
-    // A chat whose agent works turns a small ring in the identity; the others rest on a
-    // dot, lit in the accent, without motion, while something in it is unread. All stand in a box of one
-    // size, so the titles keep one left edge.
+    // A ring for work, a bar for the current chat, a dot otherwise.
+    // Keep their space fixed so the titles line up.
     let mark = div()
         .size(px(MARK))
         .flex_none()
@@ -145,6 +144,8 @@ pub fn chat_row(
                     icon.rotate(percentage(delta))
                 }),
         )
+    } else if shown {
+        mark.child(div().w_1().h_3().rounded_full().bg(accent))
     } else if thread.unread {
         mark.child(div().size_1p5().rounded_full().bg(accent))
     } else {
@@ -168,6 +169,7 @@ pub fn chat_row(
         .child(
             widgets::chat_title(SharedString::from(format!("{prefix}-title-{id}")), title)
                 .flex_1()
+                .body()
                 .when(thread.unread, |title| title.font_weight(FontWeight::MEDIUM)),
         )
         .children(super::pulls::badge(thread, prefix, cx))

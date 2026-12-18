@@ -61,7 +61,7 @@ pub fn section(title: Line<'static>) -> Block<'static> {
 /// `text` cut to `width` and padded to it, so what follows lines up on the right.
 pub fn fill(text: &str, width: usize) -> String {
     let clipped = wrap::clip(text, width);
-    let pad = width.saturating_sub(clipped.chars().count());
+    let pad = width.saturating_sub(clipped.width());
     format!("{clipped}{}", " ".repeat(pad))
 }
 
@@ -76,4 +76,12 @@ pub fn scroll_limit(line_count: usize, area: Rect) -> usize {
     } else {
         line_count.saturating_sub(visible).min(u16::MAX as usize)
     }
+}
+
+#[test]
+fn padded_labels_measure_terminal_columns() {
+    assert_eq!(
+        fill("\u{754c}\u{754c}e\u{301}", 6),
+        "\u{754c}\u{754c}e\u{301} "
+    );
 }

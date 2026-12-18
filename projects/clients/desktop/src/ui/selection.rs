@@ -95,8 +95,8 @@ impl<E: InteractiveElement + Sized> OwnsPress for E {}
 
 /// The window's own end of a selection comes late in a button's release, after every
 /// control under the pointer has had it, and a control that stops the release (a click
-/// does, to keep the controls around it from firing) leaves the selection following the
-/// pointer with no button down. This ends it first, on the way down.
+/// does, to keep the controls around it from firing) leaves the gesture active until
+/// the next move without a button. End it on release, before the control sees it.
 pub trait EndsSelection: InteractiveElement + Sized {
     fn ends_selection(self) -> Self {
         self.capture_any_mouse_up(|event, window, cx| {
@@ -182,6 +182,62 @@ mod tests {
         cx.update(TextSelection::selected_text)
     }
 
+    struct Sent(Entity<TextViewState>);
+
+    impl Render for Sent {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // Leave room for one word per row and a margin to drag into.
+            div()
+                .w(px(100.))
+                .pl(px(16.))
+                .child(crate::pages::chat::links::kept(&self.0, false))
+        }
+    }
+
+    #[gpui_pre::test]
+    fn sent_text_keeps_the_first_letter_after_a_wrap_or_line_break(
+        cx: &mut gpui_pre::TestAppContext,
+    ) {
+        cx.update(gpui_kit::component::init);
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let page =
+                cx.new(|cx| Sent(cx.new(|cx| TextViewState::markdown("aaaaaa Привет  \nМир", cx))));
+            Root::new(page, window, cx)
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+        let none = Modifiers::default();
+        for (y, word) in [(35., "Привет"), (60., "Мир")] {
+            // Start the reverse drag inside the word, not in the blank margin.
+            for (from, to) in [(17., 92.), (40., 10.)] {
+                let check = |text: String| {
+                    let text = text.trim_end();
+                    if from < to {
+                        assert_eq!(text, word);
+                    } else {
+                        assert!(
+                            !text.is_empty() && word.starts_with(text),
+                            "{text:?} from {word}"
+                        );
+                    }
+                };
+                at(cx, |cx| {
+                    cx.simulate_mouse_down(point(px(from), px(y)), MouseButton::Left, none)
+                });
+                at(cx, |cx| {
+                    cx.simulate_mouse_move(point(px(to), px(y)), Some(MouseButton::Left), none)
+                });
+                check(selected(cx));
+                at(cx, |cx| {
+                    cx.simulate_mouse_up(point(px(to), px(y)), MouseButton::Left, none)
+                });
+                check(selected(cx));
+            }
+        }
+    }
+
     #[gpui_pre::test]
     fn a_press_on_a_control_in_the_text_starts_no_selection(cx: &mut gpui_pre::TestAppContext) {
         let cx = page(true, cx);
@@ -216,16 +272,17 @@ mod tests {
             });
             let held = selected(cx);
             assert!(!held.is_empty());
-            // The pointer goes on with no button down.
+            // GPUI 0.13 ends a stale gesture on a buttonless move. Simulate a
+            // subsequent drag whose press was consumed by a control instead.
             at(cx, |cx| {
-                cx.simulate_mouse_move(point(px(400.), px(15.)), None, none)
+                cx.simulate_mouse_move(point(px(400.), px(15.)), Some(MouseButton::Left), none)
             });
             after_move.push(held == selected(cx));
         }
         assert_eq!(
             after_move,
             [true, false],
-            "ended with the release, and followed the pointer without it"
+            "only the unhandled release should let the next drag extend the selection"
         );
     }
 

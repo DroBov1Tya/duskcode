@@ -13,6 +13,7 @@ pub use projects::Reveal;
 use crate::ui::Reported;
 use gpui_kit::{
     component::{ActiveTheme, IconName, IconNamed, tooltip::Tooltip},
+    prelude::FluentBuilder,
     *,
 };
 
@@ -83,11 +84,16 @@ fn head(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
                 .flex_1()
                 .min_w_0()
                 .h(px(crate::ui::size::ROW))
-                .child(widgets::icon(IconName::Plus, cx.theme().muted_foreground))
+                .bg(cx.theme().muted)
+                .shadow(crate::ui::elevation::shadows(
+                    crate::ui::elevation::Level::Raised,
+                    cx,
+                ))
+                .child(widgets::icon(IconName::Plus, cx.theme().primary))
                 .child(
                     div()
                         .body()
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child("New chat"),
                 )
                 .tooltip(|window, cx| Tooltip::new("A chat outside the projects").build(window, cx))
@@ -209,6 +215,11 @@ fn switch(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> D
     let word = |id: &'static str, label: &'static str, to: Order, cx: &mut Context<Workspace>| {
         crate::ui::controls::text_choice(id, label, order == to, cx)
             .small()
+            .font_weight(FontWeight::MEDIUM)
+            .rounded(px(crate::ui::radius::S))
+            .px_2()
+            .py_0p5()
+            .when(order == to, |word| word.bg(cx.theme().accent))
             .on_press(
                 "sidebar.sort_chats",
                 cx.listener(move |ws, _, _, cx| ws.list_chats_by(to, cx)),
@@ -228,9 +239,11 @@ fn switch(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> D
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_1()
+                .gap_0p5()
+                .rounded(px(crate::ui::radius::M))
+                .p_0p5()
+                .bg(crate::columns::rail::color(cx))
                 .child(word("chats-by-project", "By project", Order::Project, cx))
-                .child(crate::ui::controls::pipe(cx).small())
                 .child(word("chats-by-recent", "Recent", Order::Recent, cx)),
         )
         .child(

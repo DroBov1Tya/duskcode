@@ -29,7 +29,7 @@ pub fn render(ws: &mut Workspace, _: &mut Window, cx: &mut Context<Workspace>) -
     // worn marked. A click wears it at once and keeps it in the core's config, which every
     // client follows.
     let mut themes = div().grid().grid_cols(2).gap_x_2().gap_y_0p5().py_1();
-    for palette in theme::THEMES {
+    for palette in theme::THEMES.iter().map(theme::desktop) {
         themes = themes.child(theme_row(palette, palette.id == prefs.theme, cx));
     }
     let sizes = |current: f32, options: &'static [f32], mono: bool, cx: &mut Context<Workspace>| {

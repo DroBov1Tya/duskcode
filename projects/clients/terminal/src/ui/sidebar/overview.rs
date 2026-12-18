@@ -108,7 +108,14 @@ impl Sidebar<'_> {
                     _ if Some(cell) == notch => TEXT_MUTED,
                     _ => HAIRLINE,
                 };
-                Span::styled(GAUGE, fg(color))
+                let stroke = if Some(cell) == notch {
+                    "\u{2502}"
+                } else if cell < filled {
+                    GAUGE
+                } else {
+                    "\u{2500}"
+                };
+                Span::styled(stroke, fg(color))
             })
             .collect();
         // The model and its mode on a card, with the mode's colour down its edge.
@@ -153,7 +160,13 @@ impl Sidebar<'_> {
             Line::default(),
             ruled("Activity", None, width),
             row(
-                vec![Span::styled(format!("{time_label}{calls}"), fg(TEXT_SOFT))],
+                vec![Span::styled(
+                    crate::ui::text::wrap::clip(
+                        &format!("{time_label}{calls}"),
+                        width.saturating_sub(elapsed.len() + 1),
+                    ),
+                    fg(TEXT_SOFT),
+                )],
                 Span::styled(elapsed, fg(ACCENT)),
                 width,
             ),

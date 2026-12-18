@@ -43,6 +43,16 @@ pub const MATRIX: [(u16, u16); 10] = [
 /// The matrix, and every small size around the floor where the arithmetic is tightest.
 fn sizes() -> Vec<(u16, u16)> {
     let mut sizes = MATRIX.to_vec();
+    sizes.extend([
+        (37, 17),
+        (38, 18),
+        (76, 24),
+        (83, 24),
+        (84, 24),
+        (85, 24),
+        (131, 39),
+        (132, 40),
+    ]);
     for width in 1..=44 {
         for height in 1..=14 {
             sizes.push((width, height));
@@ -1455,7 +1465,16 @@ fn a_resize_keeps_the_draft_the_scroll_and_the_panel() {
     app.input.insert("half a thought");
     drawn(&mut app, 30, 10);
     app.panel = Some(Panel::Effort { selected: 3 });
-    for (width, height) in MATRIX.into_iter().chain([(8, 2), (30, 10)]) {
+    for (width, height) in MATRIX.into_iter().chain([
+        (8, 2),
+        (30, 10),
+        (84, 24),
+        (83, 24),
+        (132, 40),
+        (38, 18),
+        (37, 17),
+        (84, 24),
+    ]) {
         drawn(&mut app, width, height);
     }
     assert_eq!(app.input.text, "half a thought");
@@ -1550,4 +1569,49 @@ fn a_still_title_does_not_change_while_the_agent_works() {
     assert_ne!(super::tab_title(&app, true), turning);
     app.activity = Activity::Idle;
     assert_ne!(super::tab_title(&app, false), first);
+}
+
+#[test]
+fn resizing_reflows_the_rail_and_keeps_input_requests_visible() {
+    let mut app = asked();
+    app.sidebar_visible = true;
+    for width in [132, 84, 83, 38, 76, 84, 131] {
+        let rows = drawn(&mut app, width, 24);
+        assert_eq!(app.sidebar_area.is_some(), width >= 84, "{width}");
+        assert!(rows[1].contains("Needs input"), "{width}: {rows:?}");
+        let content: String = rows
+            .join("")
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric())
+            .collect();
+        assert!(content.contains("cargotestworkspace"), "{width}: {rows:?}");
+        assert!(content.contains("allowonce") && content.contains("deny"));
+    }
+}
+
+#[test]
+fn a_meteor_never_writes_over_the_title() {
+    let mut app = chat();
+    app.activity = Activity::Thinking;
+    for tick in 0..6 {
+        app.frame = tick;
+        let mut terminal = Terminal::new(TestBackend::new(80, 2)).unwrap();
+        terminal
+            .draw(|frame| {
+                frame.buffer_mut().set_string(
+                    0,
+                    0,
+                    "x".repeat(80),
+                    ratatui::style::Style::default(),
+                );
+                super::thread::sky::draw(frame, frame.area(), &app);
+            })
+            .unwrap();
+        assert!((0..80).all(|x| terminal.backend().buffer()[(x, 0)].symbol() == "x"));
+    }
+}
+
+#[test]
+fn a_zero_column_label_is_empty() {
+    assert_eq!(super::text::wrap::clip("abc", 0), "");
 }

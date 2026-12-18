@@ -23,12 +23,12 @@ pub enum SentPicture {
 }
 
 /// The sources a message names whose names look like pictures; the core checks the bytes.
-pub fn picture_names(text: &str) -> Vec<String> {
-    use dusk_protocol::thread::{Part, split};
-    split(text)
-        .into_iter()
+pub fn picture_names(parts: &[dusk_protocol::thread::Part<'_>]) -> Vec<String> {
+    use dusk_protocol::thread::Part;
+    parts
+        .iter()
         .filter_map(|part| match part {
-            Part::Source(name) if is_picture_name(name) => Some(name.to_owned()),
+            Part::Source(name) if is_picture_name(name) => Some((*name).to_owned()),
             _ => None,
         })
         .collect()
@@ -53,8 +53,13 @@ fn format(bytes: &[u8]) -> Option<ImageFormat> {
 
 impl Workspace {
     /// Asks the core once for each picture of a message not yet asked for.
-    pub fn load_sent_pictures(&mut self, thread_id: &str, text: &str, cx: &mut Context<Self>) {
-        for name in picture_names(text) {
+    pub fn load_sent_pictures(
+        &mut self,
+        thread_id: &str,
+        names: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        for name in names {
             let slot = (thread_id.to_owned(), name.clone());
             if self.sent_pictures.contains_key(&slot) {
                 continue;
@@ -89,10 +94,9 @@ pub fn sent_pictures(
     ws: &Workspace,
     thread_id: &str,
     key: &str,
-    text: &str,
+    names: Vec<String>,
     cx: &mut Context<Workspace>,
 ) -> Option<Div> {
-    let names = picture_names(text);
     if names.is_empty() {
         return None;
     }

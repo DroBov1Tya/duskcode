@@ -39,9 +39,16 @@ pub fn render(
     let (border, muted) = (theme.border, theme.muted_foreground);
     let chat = ws.center == Center::Chat && ws.shown.is_some();
     let menu_x = window.viewport_size().width - px(220.);
-    let glow = sky::glow(ws, cx);
-    let stars = sky::stars(ws, cx);
-    let star = sky::star(ws, cx);
+    let sky = sky::state(ws, cx);
+    let star = matches!(sky, Some(sky::Sky::Idle))
+        .then(|| sky::star(ws, cx))
+        .flatten();
+    let status = match sky {
+        Some(sky::Sky::Waiting) => Some(("Needs input", theme.warning)),
+        Some(sky::Sky::Working(_)) => Some(("Working", theme.primary)),
+        _ => None,
+    }
+    .filter(|_| !ws.quiet && chat && window.viewport_size().width >= px(1000.));
     // Quiet thins the header to a line that only names the chat.
     let height = if ws.quiet { QUIET_HEIGHT } else { HEIGHT };
     div()
@@ -51,8 +58,7 @@ pub fn render(
         .flex_row()
         .items_center()
         .relative()
-        .when_some(glow, |bar, glow| bar.bg(glow))
-        .children(stars)
+        .when_some(sky, |bar, state| bar.bg(sky::glow(state)))
         .child(nav(ws, nav_width, border, cx))
         .child(
             div()
@@ -67,7 +73,24 @@ pub fn render(
                 .pr_3()
                 .child(title(ws, muted, cx))
                 .children(star)
-                .child(div().flex_1())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .relative()
+                        .overflow_hidden()
+                        .children(sky.map(|state| sky::stars(state, cx))),
+                )
+                .when_some(status, |bar, (label, color)| {
+                    bar.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(color)
+                            .px_2()
+                            .child(label),
+                    )
+                })
                 .children(tools(ws, chat, menu_x, cx)),
         )
 }
@@ -202,6 +225,9 @@ fn nav(ws: &Workspace, width: Pixels, border: Hsla, cx: &mut Context<Workspace>)
         // is none, and it steps aside.
         .when(width >= px(NAV_MIN + 110.), |nav| {
             nav.child(div().flex_1())
+                .when(width >= px(NAV_MIN + 140.), |nav| {
+                    nav.child(widgets::wordmark::horizon(20., cx).mr_1())
+                })
                 .child(
                     div()
                         .text_size(rems(1.02))

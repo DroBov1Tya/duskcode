@@ -3,7 +3,6 @@
 //! limits on the right. Open or closed is the window's, never the core's.
 
 use crate::ui::Reported;
-use crate::ui::elevation::{Elevation, Level};
 use crate::ui::press::Press;
 use gpui_kit::{
     component::{ActiveTheme, Icon, IconName, Sizable},
@@ -140,10 +139,11 @@ pub fn panel(
         .px_3()
         .py_1()
         .rounded_t(px(crate::ui::radius::XL))
-        .elevation(Level::Raised, cx)
+        .relative()
+        .border_1()
         .border_b_0()
-        .border_color(border)
-        .bg(surface(cx))
+        .border_color(transparent_black())
+        .child(crate::ui::smooth::Shape::Panel.surface(surface(cx), surface(cx).blend(border)))
         .child(folder(ws, cx))
         .child(div().flex_1())
         .children(ring::limits(ws, RING, window, cx));

@@ -1,8 +1,4 @@
-//! The header's sky while the agent works: a faint glow at the right that drifts from
-//! violet through rose to a sunset orange as the turn goes on, and stars that come out
-//! one by one as it darkens, so how long it has run reads from the corner of the eye.
-//! When the turn ends a small star lights up once. Appearance can switch it all off.
-
+//! The header stays quiet at rest, deepens while working and holds amber for input.
 use std::time::Duration;
 
 use gpui_kit::{component::ActiveTheme, *};
@@ -10,8 +6,8 @@ use gpui_kit::{component::ActiveTheme, *};
 use crate::ui::looping::Loop;
 use crate::workspace::Workspace;
 
-/// The time the sky takes to go from dusk to sunset.
-const DUSK_TO_SUNSET: f32 = 15. * 60.;
+/// Time until all stars are visible.
+const DUSK_INTERVAL: f32 = 15. * 60.;
 /// How long the star shows after a turn ends.
 const STAR: Duration = Duration::from_millis(1600);
 
@@ -23,70 +19,82 @@ pub fn shown(cx: &App) -> bool {
     crate::ui::theme::prefs(cx).sky
 }
 
-/// How far the running turn has gone from dusk to night, 0 to 1; none when the shown
-/// chat rests or the sky is not shown. Subagents still at work after the turn keep the
-/// sky up, counted from the first of them.
-fn late(ws: &Workspace, cx: &App) -> Option<f32> {
+#[derive(Clone, Copy)]
+pub enum Sky {
+    Idle,
+    Working(f32),
+    Waiting,
+}
+
+pub fn state(ws: &Workspace, cx: &App) -> Option<Sky> {
     if !shown(cx) {
         return None;
     }
-    let chat = ws.shown_chat()?;
+    let Some(chat) = ws.shown_chat() else {
+        return Some(Sky::Idle);
+    };
+    if !chat.questions.is_empty() || chat.shown_approval(ws.approval_shown).is_some() {
+        return Some(Sky::Waiting);
+    }
     let seconds = if chat.working {
-        let (began, _) = chat.span(chat.activity_boundaries.len())?;
-        (dusk_protocol::system::now_ms() - began).max(0) as f32 / 1000.
+        chat.span(chat.activity_boundaries.len())
+            .map_or(0., |(began, _)| {
+                dusk_protocol::system::now_ms().saturating_sub(began).max(0) as f32 / 1000.
+            })
     } else {
-        let first = chat
+        let Some(first) = chat
             .agents
             .values()
             .filter(|agent| agent.working())
             .map(|agent| agent.started_at)
-            .min()?;
+            .min()
+        else {
+            return Some(Sky::Idle);
+        };
         dusk_protocol::system::now_ms().saturating_sub(first).max(0) as f32 / 1000.
     };
-    // Past sunset it goes on into the night, as long again.
-    Some((seconds / DUSK_TO_SUNSET).min(2.))
+    Some(Sky::Working((seconds / DUSK_INTERVAL).min(2.)))
 }
 
-/// The glow for the header while the shown chat works.
-pub fn glow(ws: &Workspace, cx: &App) -> Option<Background> {
-    let late = late(ws, cx)?;
-    // Violet at 268 degrees to orange at 24, the long way through magenta and rose; a
-    // turn that runs on past sunset sees the orange go back down through red and violet
-    // into a deep blue, darker and a little fuller, as the night comes.
-    let night = (late - 1.).max(0.);
-    let hue = if night > 0. {
-        (24. - night * 144.).rem_euclid(360.)
-    } else {
-        (268. + late * 116.) % 360.
+pub fn glow(state: Sky) -> Background {
+    let color = match state {
+        Sky::Idle => hsla(0.71, 0.52, 0.62, 0.055),
+        Sky::Waiting => hsla(0.085, 0.82, 0.61, 0.17),
+        Sky::Working(late) => hsla((264. - late * 12.) / 360., 0.68, 0.62, 0.14 + late * 0.035),
     };
-    let color = hsla(hue / 360., 0.7, 0.55 - night * 0.17, 0.16 + night * 0.06);
-    Some(linear_gradient(
+    linear_gradient(
         90.,
-        linear_color_stop(color.opacity(0.), 0.35),
+        linear_color_stop(color.opacity(0.), 0.22),
         linear_color_stop(color, 1.),
-    ))
+    )
 }
 
-/// The stars over the header's right half, more of them the later it is; each twinkles
-/// on its own beat. Their places come from their number, so they stay put.
-pub fn stars(ws: &Workspace, cx: &App) -> Option<Div> {
-    let late = late(ws, cx)?.min(1.);
-    let out = ((late * STARS as f32).round() as usize).min(STARS);
+pub fn stars(state: Sky, cx: &App) -> Div {
+    let (out, moving) = match state {
+        Sky::Working(late) => (
+            5 + (late.min(1.) * (STARS - 5) as f32).round() as usize,
+            !cx.reduce_motion(),
+        ),
+        Sky::Idle | Sky::Waiting => (4, false),
+    };
     let dark = cx.theme().is_dark();
     let mut sky = div().absolute().inset_0().overflow_hidden();
     // A meteor needs a night to fall through: it waits for the first stars.
-    if out >= 3 && dark {
+    if moving && dark {
         sky = sky.child(meteor());
     }
     for index in 0..out {
         let seed = (index as u32).wrapping_mul(2_654_435_761);
-        let x = 0.45 + (seed % 1000) as f32 / 1000. * 0.53;
+        let x = 0.05 + (seed % 1000) as f32 / 1000. * 0.88;
         let y = 0.15 + (seed / 1000 % 1000) as f32 / 1000. * 0.7;
         let beat = 1800 + (seed % 1700) as u64;
+        let shape = star_shape(seed, dark).left(relative(x)).top(relative(y));
+        if !moving {
+            sky = sky.child(shape.opacity(0.38));
+            continue;
+        }
         sky = sky.child(
-            star_shape(seed, dark)
-                .left(relative(x))
-                .top(relative(y))
+            shape
                 .looping(Duration::from_millis(beat), move |star, delta| {
                     let shine = 0.3 + 0.5 * (delta * std::f32::consts::TAU).sin().abs();
                     star.opacity(shine)
@@ -94,7 +102,7 @@ pub fn stars(ws: &Workspace, cx: &App) -> Option<Div> {
                 .breathing(),
         );
     }
-    Some(sky)
+    sky
 }
 
 /// How often the sky looks for a meteor.
@@ -176,7 +184,7 @@ fn meteor() -> impl IntoElement {
                 from: match (great, from_left) {
                     (true, true) => 0.01,
                     (true, false) => 0.99,
-                    _ => 0.5 + unit(3) * 0.47,
+                    _ => 0.1 + unit(3) * 0.85,
                 },
                 dir: if from_left { -1. } else { 1. },
                 // A small one leans either way off straight down, up to forty degrees.
@@ -394,14 +402,14 @@ fn star_shape(seed: u32, dark: bool) -> Div {
 
 /// A star that brightens and fades once, just after the shown chat's turn ended.
 pub fn star(ws: &Workspace, cx: &App) -> Option<impl IntoElement + use<>> {
-    if !shown(cx) {
+    if cx.reduce_motion() {
         return None;
     }
     let ended = ws.shown_chat()?.finished_at?;
     if ended.elapsed() > STAR {
         return None;
     }
-    let accent = cx.theme().primary;
+    let accent = cx.theme().success;
     let id = SharedString::from(format!("star-{:?}", ended));
     Some(div().text_color(accent).child("\u{2726}").with_animation(
         id,

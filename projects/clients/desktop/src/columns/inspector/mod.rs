@@ -96,7 +96,7 @@ fn list(
         .copied()
         .filter(|module| ws.has_content(*module))
         .collect();
-    for module in shown {
+    for (index, module) in shown.into_iter().enumerate() {
         let title = title(module);
         let screen = heavy(ws, module);
         let open = !screen && !ws.folded.contains(&module);
@@ -120,7 +120,7 @@ fn list(
             .child(
                 module_icon(module)
                     .size(px(crate::ui::size::ICON))
-                    .text_color(muted),
+                    .text_color(if open { cx.theme().primary } else { muted }),
             )
             .child(
                 div()
@@ -131,7 +131,7 @@ fn list(
                     .child(
                         div()
                             .body()
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
                             .child(title),
                     )
@@ -175,7 +175,21 @@ fn list(
                     cx.notify();
                 }),
             );
-        let mut section = div().relative().flex().flex_col().child(header);
+        let rule = (index > 0).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left_4()
+                .right_4()
+                .h(px(1.))
+                .bg(cx.theme().border.opacity(0.65))
+        });
+        let mut section = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .children(rule)
+            .child(header);
         if open {
             let body = match module {
                 Right::Arbiter => arbiter_summary(ws, cx),

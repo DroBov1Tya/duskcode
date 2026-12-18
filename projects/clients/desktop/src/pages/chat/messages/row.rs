@@ -2,6 +2,7 @@
 //! notice, the working row; and going back to a sent message.
 
 use crate::ui::Reported;
+use dusk_protocol::thread::{Part, split};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, IconName, Sizable,
@@ -19,7 +20,7 @@ use super::{
     cost::spend_label,
     error_row::error_row,
     picture::picture,
-    sent_picture::{is_picture_name, sent_pictures},
+    sent_picture::{is_picture_name, picture_names, sent_pictures},
 };
 
 use crate::{
@@ -35,9 +36,10 @@ impl Workspace {
         if let Some(Row::Item(at)) = self.rows.get(ix).copied()
             && let Some(Item::User { text, .. }) =
                 self.chats.get(&shown).and_then(|chat| chat.items.get(at))
+            && text.contains("<source>")
         {
-            let text = text.clone();
-            self.load_sent_pictures(&shown, &text, cx);
+            let names = picture_names(&split(text));
+            self.load_sent_pictures(&shown, names, cx);
         }
         let arriving = self.arriving(&shown, ix);
         let drawn = match self.folding_row(ix, cx) {
@@ -148,7 +150,8 @@ impl Workspace {
                             }));
                         // The copy rule (`keys`): the whole message copies its real text,
                         // keys and all; a selection copies a hidden key as its dots.
-                        let copied = text.clone();
+                        let original = std::rc::Rc::<str>::from(text.as_str());
+                        let copied = original.clone();
                         let copy_id = SharedString::from(format!("copy-{key}"));
                         tools = tools.child(
                             Button::new(copy_id.clone())
@@ -157,7 +160,7 @@ impl Workspace {
                                 .icon(clipboard::icon(&copy_id, cx))
                                 .tooltip("Copy the message")
                                 .on_press("chat.copy_message", move |_, _, cx| {
-                                    clipboard::copy(&copy_id, copied.clone(), cx)
+                                    clipboard::copy(&copy_id, copied.to_string(), cx)
                                 }),
                         );
                         tools =
@@ -166,7 +169,7 @@ impl Workspace {
                             .children(crate::pages::chat::pins::fork_button(self, &shown, at, cx));
                         // The core refuses to go back inside a turn, so the button waits.
                         if let (Some(sequence), false) = (*sequence, chat.working) {
-                            let (thread_id, text) = (shown.clone(), text.clone());
+                            let thread_id = shown.clone();
                             tools = tools.child(
                                 Button::new(SharedString::from(format!("rollback-{key}")))
                                     .ghost()
@@ -176,7 +179,7 @@ impl Workspace {
                                     .on_press(
                                         "chat.rollback",
                                         cx.listener(move |ws, _, _, cx| {
-                                            ws.ask_rollback(&thread_id, sequence, at, &text, cx)
+                                            ws.ask_rollback(&thread_id, sequence, at, &original, cx)
                                         }),
                                     ),
                             );
@@ -189,7 +192,19 @@ impl Workspace {
                         // last lines. A message whose words wrap, or with a list, a quote or
                         // a table, whose rows are sized with their words on one line, takes
                         // the full width instead, which is definite.
-                        let shown_text = user_text(text);
+                        let theme = cx.theme();
+                        let bubble =
+                            crate::ui::theme::sent_fill(theme.background, accent, theme.is_dark());
+                        let rim = bubble.blend(accent.opacity(0.20));
+                        let plain = [Part::Text(text)];
+                        let tagged;
+                        let parts = if text.contains('<') {
+                            tagged = split(text);
+                            tagged.as_slice()
+                        } else {
+                            &plain
+                        };
+                        let shown_text = user_text(parts);
                         let wide = wraps_late(&shown_text)
                             || wraps(&shown_text, bubble_room(self.reading_width), cx);
                         let row = div()
@@ -208,17 +223,18 @@ impl Workspace {
                                 answered.is_empty() && !shown_text.trim().is_empty(),
                                 |row| {
                                     row.child(
-                                        // The user's words carry a breath of the accent, so the
-                                        // two sides of the chat part at a glance without glare.
                                         div()
+                                            .relative()
                                             .max_w_full()
                                             .when(wide, |bubble| bubble.w_full())
                                             .px_4()
                                             .py_2()
-                                            .rounded(px(crate::ui::radius::L))
-                                            .bg(accent.opacity(0.09))
                                             .border_1()
-                                            .border_color(accent.opacity(0.16))
+                                            .border_color(transparent_black())
+                                            .child(
+                                                crate::ui::smooth::Shape::Message
+                                                    .surface(bubble, rim),
+                                            )
                                             // Selectable like the answers; pastes and files show as labels.
                                             .child(self.texts.message(
                                                 SharedString::from(format!("user-{key}")),
@@ -229,9 +245,9 @@ impl Workspace {
                                     )
                                 },
                             )
-                            .children(sent_pictures(self, &shown, &key, text, cx))
+                            .children(sent_pictures(self, &shown, &key, picture_names(parts), cx))
                             // Sounds the user sent play under the words.
-                            .children(sent_sounds(text).iter().enumerate().map(|(n, clip)| {
+                            .children(sent_sounds(parts).iter().enumerate().map(|(n, clip)| {
                                 crate::pages::chat::audio::card(
                                     self,
                                     &format!("{key}-sound-{n}"),
@@ -472,12 +488,19 @@ fn wraps(text: &str, room: f32, cx: &App) -> bool {
     let system = cx.text_system();
     let face = system.resolve_font(&font(theme.font_family.clone()));
     let size = theme.font_size;
+    exceeds_width(text, room, |c| {
+        f32::from(system.advance(face, size, c).map_or(size, |a| a.width))
+    })
+}
+
+/// A long unbroken paste only needs measuring as far as the first wrap.
+fn exceeds_width(text: &str, room: f32, mut advance: impl FnMut(char) -> f32) -> bool {
     text.lines().any(|line| {
-        let width: f32 = line
-            .chars()
-            .map(|c| f32::from(system.advance(face, size, c).map_or(size, |a| a.width)))
-            .sum();
-        width > room
+        let mut width = 0.;
+        line.chars().any(|c| {
+            width += advance(c);
+            width > room
+        })
     })
 }
 
@@ -485,23 +508,36 @@ fn wraps(text: &str, room: f32, cx: &App) -> bool {
 /// their width is set: a list, a quote or a table. Told by how a line starts.
 fn wraps_late(text: &str) -> bool {
     text.lines().any(|line| {
-        let line = line.trim_start();
-        let numbered = line
-            .trim_start_matches(|c: char| c.is_ascii_digit())
-            .strip_prefix(['.', ')'])
-            .is_some_and(|rest| rest.starts_with(' ') && rest.len() < line.len() - 1);
-        let bullet = ["- ", "* ", "+ "].iter().any(|mark| line.starts_with(mark));
-        numbered || bullet || line.starts_with('>') || line.starts_with('|')
+        let line = line.trim();
+        let after_digits = line.trim_start_matches(|c: char| c.is_ascii_digit());
+        let numbered = after_digits.len() < line.len()
+            && after_digits
+                .strip_prefix(['.', ')'])
+                .is_some_and(|rest| rest.starts_with([' ', '\t']));
+        let bullet = line
+            .strip_prefix(['-', '*', '+'])
+            .is_some_and(|rest| rest.starts_with([' ', '\t']));
+        // A table may omit its outside pipes. Recognize its delimiter row
+        // without treating a command containing a pipe as a table.
+        let table = line.starts_with(['-', ':'])
+            && line.contains('|')
+            && line.trim_end_matches('|').split('|').all(|cell| {
+                let rule = cell.trim().trim_matches(':');
+                !rule.is_empty() && rule.bytes().all(|b| b == b'-')
+            });
+        numbered || bullet || line.starts_with(['>', '|']) || table
     })
 }
 
 /// A sent message as the user wrote it, each paste and kept file as a short label.
-fn user_text(text: &str) -> String {
-    use dusk_protocol::thread::{Part, split};
-    split(text)
-        .into_iter()
+fn user_text<'a>(parts: &[Part<'a>]) -> std::borrow::Cow<'a, str> {
+    if let [Part::Text(plain)] = parts {
+        return std::borrow::Cow::Borrowed(plain);
+    }
+    parts
+        .iter()
         .map(|part| match part {
-            Part::Text(text) => text.to_owned(),
+            Part::Text(text) => (*text).to_owned(),
             Part::Pasted(pasted) => {
                 format!("`[{}]`", crate::pages::chat::composer::paste_label(pasted))
             }
@@ -511,14 +547,14 @@ fn user_text(text: &str) -> String {
             // A sound shows as its card, under the words.
             Part::Sound { .. } => String::new(),
         })
-        .collect()
+        .collect::<String>()
+        .into()
 }
 
 /// The sounds a sent message came with, as cards to play.
-fn sent_sounds(text: &str) -> Vec<crate::pages::chat::transcript::Clip> {
-    use dusk_protocol::thread::{Part, split};
-    split(text)
-        .into_iter()
+fn sent_sounds(parts: &[Part<'_>]) -> Vec<crate::pages::chat::transcript::Clip> {
+    parts
+        .iter()
         .filter_map(|part| match part {
             Part::Sound { id, path } => Some(crate::pages::chat::transcript::Clip::sent(id, path)),
             _ => None,
@@ -621,7 +657,33 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::wraps_late;
+    use super::{exceeds_width, user_text, wraps_late};
+
+    #[test]
+    fn plain_messages_borrow_their_text_and_stop_at_the_first_wrap() {
+        let text = "абвгд".repeat(2000);
+        assert!(matches!(
+            user_text(&super::split(&text)),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        let mut calls = 0;
+        assert!(exceeds_width(&text, 30., |_| {
+            calls += 1;
+            10.
+        }));
+        assert_eq!(calls, 4);
+        assert!(!exceeds_width("abc\r\nабв", 30., |_| 10.));
+    }
+
+    #[test]
+    fn attachments_do_not_leak_into_the_message_text() {
+        let parts = super::split(
+            "Look <source>a.JPG</source><source>notes.md</source><sound>123 sound.wav</sound>",
+        );
+        assert_eq!(super::picture_names(&parts), ["a.JPG"]);
+        assert_eq!(super::sent_sounds(&parts).len(), 1);
+        assert_eq!(user_text(&parts), "Look `[notes.md]`");
+    }
 
     #[test]
     fn a_message_with_a_list_a_quote_or_a_table_takes_the_full_width() {
@@ -630,6 +692,9 @@ mod tests {
             "12) one item that is long enough to wrap in the bubble",
             "Notes\n  - nested\n  * other\n  + more",
             "> quoted",
+            "-\titem",
+            "3)\titem",
+            "Name | Value\n:--- | ---:\na | b",
             "| a | b |\n|---|---|",
         ] {
             assert!(wraps_late(text), "{text}");
@@ -639,6 +704,7 @@ mod tests {
             "Two lines\nof plain words",
             "Version 1.2 is out, and 3.14 too",
             ". a dot first",
+            "cat file | sort",
             "-dash without a space, *star*, 2024.",
             "",
         ] {
