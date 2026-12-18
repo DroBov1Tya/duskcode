@@ -15,6 +15,18 @@ use crate::{
 /// `physical_input` moves the user's real mouse, which only they may allow.
 const OFF_UNTIL_SWITCHED_ON: [&str; 1] = ["physical_input"];
 
+/// The dedicated file tools, off in MAIN (and so for agents and the user's own modes)
+/// until `tools:` switches them on: the agent reads, searches and changes files with the
+/// shell. PLAN's and TEAM's own defaults, and an agent definition that names one, still
+/// have them.
+pub(crate) const SHELL_INSTEAD: [&str; 5] = [
+    "read_file",
+    "search_files",
+    "edit_file",
+    "write_file",
+    "changes",
+];
+
 impl Config {
     /// Whether the file switches the tool on, whatever the mode; the tests read it back.
     #[cfg(test)]
@@ -45,7 +57,7 @@ impl Config {
             self.tools
                 .get(name)
                 .copied()
-                .unwrap_or(kind.on_by_default())
+                .unwrap_or(kind.on_by_default() && !SHELL_INSTEAD.contains(&name))
         };
         if mode == modes::MAIN {
             return main();
@@ -55,6 +67,19 @@ impl Config {
             .copied()
             .or_else(|| Modes::default_tool(mode, name, kind))
             .unwrap_or_else(main)
+    }
+
+    /// A tool an agent's definition names in its `tools` list: the user's switch, else
+    /// on as its kind is. The shell-first default does not take away what a definition
+    /// asks for by name.
+    pub fn listed_tool_enabled(&self, name: &str, kind: ToolKind) -> bool {
+        if OFF_UNTIL_SWITCHED_ON.contains(&name) {
+            return self.tools.get(name) == Some(&true);
+        }
+        self.tools
+            .get(name)
+            .copied()
+            .unwrap_or(kind.on_by_default())
     }
 
     pub fn set_mode_tool_enabled(&mut self, mode: &str, name: &str, enabled: bool) {

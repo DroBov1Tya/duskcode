@@ -11,7 +11,7 @@ use crate::{
     },
     modal,
     pages::{artifacts, chat, customize, review, schedules, settings, welcome},
-    ui::motion,
+    ui::{EndsSelection, motion},
 };
 
 impl Workspace {
@@ -46,6 +46,7 @@ impl Render for Workspace {
         crate::plugins::settle(self, window, cx);
         welcome::settle(self, window, cx);
         super::seen::settle(self, window, cx);
+        crate::pages::chat::away::settle(self);
         crate::pages::chat::keys::follow(self.status.hide_keys, cx);
         let theme = cx.theme();
         let (background, foreground) = (theme.background, theme.foreground);
@@ -120,7 +121,7 @@ impl Render for Workspace {
                 } else {
                     sidebar::render(self, left_width, window, cx)
                 })
-                .child(edge::handle(Side::Left, left_width, cx))
+                .child(edge::handle(self, Side::Left, left_width, window, cx))
         });
         let inspector = (right > px(0.5)).then(|| {
             div()
@@ -132,7 +133,7 @@ impl Render for Workspace {
                 .justify_end()
                 .relative()
                 .child(inspector::render(self, window, cx))
-                .child(edge::handle(Side::Right, right_width, cx))
+                .child(edge::handle(self, Side::Right, right_width, window, cx))
         });
         // The header runs the window's width; under it the rail on the frame, the
         // sidebar as a card with one rounded corner, and the work beside it.
@@ -221,6 +222,7 @@ impl Render for Workspace {
                     }),
                 )
             })
+            .ends_selection()
             .capture_any_mouse_down(cx.listener(|ws, _, _, cx| ws.attended(cx)))
             .capture_key_down(cx.listener(|ws, _: &KeyDownEvent, _, cx| ws.attended(cx)))
             .track_focus(&self.focus)
@@ -229,6 +231,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_focus_next))
             .on_action(cx.listener(Self::on_focus_prev))
             .on_action(cx.listener(Self::on_find_chat))
+            .on_action(cx.listener(Self::on_find_in_page))
             .on_action(cx.listener(Self::on_open_settings))
             .on_action(cx.listener(Self::on_toggle_sidebar))
             .on_action(cx.listener(Self::on_toggle_side_panel))

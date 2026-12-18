@@ -184,8 +184,12 @@ fn title(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut spans = Vec::new();
     // Said for as long as the chat is open: nothing of it is kept.
     if app.temporary || app.temporary_next {
-        spans.push(Span::styled("temporary \u{00B7} ", thought()));
+        spans.push(Span::styled(
+            wrap::clip("temporary \u{00B7} ", room),
+            thought(),
+        ));
     }
+    let room = room.saturating_sub(spans.iter().map(Span::width).sum::<usize>());
     let title = match &app.title {
         Some(title) => Span::styled(
             wrap::clip(&keys_hidden(app.status.hide_keys, title), room),

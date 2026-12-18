@@ -4,7 +4,7 @@
 
 use dusk_protocol::{
     client::Switch as Flag,
-    plugin::{Kind, Tier},
+    plugin::{Kind, Tier, source_label},
 };
 use leptos::prelude::*;
 
@@ -38,7 +38,7 @@ pub fn page(shop: Shop, name: String) -> impl IntoView {
         .filter(|text| !text.is_empty())
         .unwrap_or_else(|| "Skills in a folder of their own.".to_owned());
     let source = match listing.as_ref().map(|listing| listing.source.clone()) {
-        Some(source) if !source.is_empty() => format!("From {source}"),
+        Some(source) if !source.is_empty() => format!("From {}", source_label(&source)),
         _ if here.as_ref().is_some_and(|pack| pack.builtin) => "Comes with duskcode".to_owned(),
         _ => "Found on this machine".to_owned(),
     };
@@ -91,7 +91,7 @@ pub fn page(shop: Shop, name: String) -> impl IntoView {
         (None, None) => view! { <p class="muted">"This pack is no longer listed."</p> }.into_any(),
     };
     view! {
-        <div><button class="ghost" on:click=move |_| shop.open.set(None)><Icon name=IconName::ChevronLeft />"Workshop"</button></div>
+        <div><button class="ghost" data-ui="workshop.close_pack" on:click=move |_| shop.open.set(None)><Icon name=IconName::ChevronLeft />"Workshop"</button></div>
         <div class="hero-card">
             <div class="hero-art">{art}</div>
             <div class="hero-panel">

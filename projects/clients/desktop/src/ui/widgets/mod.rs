@@ -7,6 +7,7 @@ pub mod phone;
 pub mod usage;
 pub mod wordmark;
 
+use crate::ui::Reported;
 use crate::ui::Type;
 use crate::ui::elevation::{Elevation, Level};
 use crate::ui::hover::wash;
@@ -55,13 +56,13 @@ pub fn row(id: impl Into<ElementId>, active: bool, cx: &App) -> Stateful<Div> {
         .mx_1()
         .px_2()
         .h(px(crate::ui::ROW))
-        .rounded_lg()
+        .rounded(px(super::radius::M))
         .cursor_pointer()
         .child(
             wash(hover)
                 .chosen(active.then_some(selected))
                 .over_edge()
-                .rounded_lg(),
+                .rounded(px(crate::ui::radius::M)),
         )
         .press(selected, cx)
         .focusable_row(cx)
@@ -80,9 +81,9 @@ pub fn menu_item(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         .mx_1()
         .px_2()
         .h(px(crate::ui::ROW))
-        .rounded_lg()
+        .rounded(px(super::radius::inner(super::radius::L, 4.)))
         .cursor_pointer()
-        .child(wash(hover).over_edge().rounded_lg())
+        .child(wash(hover).over_edge().rounded(px(crate::ui::radius::M)))
         .press(hover.opacity(0.7), cx)
         .focusable_row(cx)
 }
@@ -192,7 +193,7 @@ pub fn card(cx: &App) -> Div {
         .flex_col()
         .gap_3()
         .p_4()
-        .rounded_xl()
+        .rounded(px(super::radius::L))
         .elevation(Level::Raised, cx)
 }
 
@@ -243,7 +244,7 @@ pub fn copy_shown(id: SharedString, text: &str, cx: &App) -> Div {
             .xsmall()
             .icon(crate::ui::clipboard::icon(&id, cx))
             .tooltip("Copy")
-            .on_click(move |_, _, cx| {
+            .on_press("chat.copy", move |_, _, cx| {
                 cx.stop_propagation();
                 crate::ui::clipboard::copy(&id, text.clone(), cx);
             }),

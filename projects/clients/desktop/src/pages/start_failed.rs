@@ -3,6 +3,7 @@
 //! and the other one to the newest version without the core, as `duskcode --update`
 //! does; any other failure shows its error and Quit.
 
+use crate::ui::Reported;
 use std::sync::Arc;
 
 use dusk_core::app;
@@ -134,7 +135,7 @@ impl Render for StartFailed {
             .child(lines(&self.message));
         let quit = Button::new("start-quit")
             .label("Quit")
-            .on_click(cx.listener(|_, _, _, cx| cx.quit()));
+            .on_press("start.quit", cx.listener(|_, _, _, cx| cx.quit()));
         let buttons = div().flex().gap_3();
         body = match &self.step {
             Step::Idle if self.mismatch => body.child(
@@ -144,7 +145,10 @@ impl Render for StartFailed {
                             .primary()
                             .icon(IconName::ArrowDown)
                             .label("Update now")
-                            .on_click(cx.listener(|view, _, _, cx| view.update(cx))),
+                            .on_press(
+                                "start.update",
+                                cx.listener(|view, _, _, cx| view.update(cx)),
+                            ),
                     )
                     .child(quit),
             ),
@@ -166,7 +170,7 @@ impl Render for StartFailed {
                                 .primary()
                                 .icon(IconName::RefreshCw)
                                 .label("Restart")
-                                .on_click(cx.listener(|_, _, _, cx| cx.restart())),
+                                .on_press("start.restart", cx.listener(|_, _, _, cx| cx.restart())),
                         )
                         .child(quit),
                 )
@@ -194,7 +198,7 @@ pub fn show(
             crate::platform::appimage::restart_from_image(cx);
             crate::ui::theme::init(look_file, cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(size(px(720.), px(480.)), cx)),
+                window_bounds: Some(WindowBounds::centered(None, size(px(720.), px(480.)), cx)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("duskcode".into()),
                     ..Default::default()
@@ -204,10 +208,14 @@ pub fn show(
                 ..Default::default()
             };
             let view = StartFailed::new(&error, runtime);
-            if let Err(error) = gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| view)) {
-                tracing::error!("cannot open the window: {error:#}");
-                cx.quit();
-            }
+            let opened = gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| view));
+            cx.spawn(async move |cx| {
+                if let Err(error) = opened.await {
+                    tracing::error!("cannot open the window: {error:#}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
             cx.on_window_closed(|cx, _| cx.quit()).detach();
         });
 }

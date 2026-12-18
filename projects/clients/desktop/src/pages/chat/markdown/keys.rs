@@ -6,6 +6,7 @@
 //! The copy rule: a message's copy button copies the real text, which the user owns; a
 //! selection copies what is drawn, so a key still hidden copies as its dots.
 
+use crate::ui::{OwnsPress, Reported};
 use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use dusk_protocol::text::{Shown, mask_keys, show_keys};
@@ -365,6 +366,7 @@ impl MarkdownPlugin for KeyChip {
                 .items_center()
                 .gap_1()
                 .cursor_pointer()
+                .owns_press()
                 .child(node.as_text().to_owned())
                 .child(
                     Icon::default()
@@ -376,8 +378,7 @@ impl MarkdownPlugin for KeyChip {
                         .size(size)
                         .text_color(muted),
                 )
-                .on_click(move |_, window, cx| {
-                    cx.stop_propagation();
+                .on_press("chat.key_eye", move |_, window, cx| {
                     toggle(name.clone(), n, window, cx);
                 }),
         ))
@@ -405,8 +406,7 @@ pub fn plain(name: &str, text: &str, growing: bool, cx: &App) -> (String, Option
         .xsmall()
         .icon(Icon::default().path(if hidden { icons::EYE } else { icons::EYE_OFF }))
         .label(label)
-        .on_click(move |_, window, cx| {
-            cx.stop_propagation();
+        .on_press("chat.keys_eye", move |_, window, cx| {
             toggle_all(name.clone(), count, window, cx);
         });
     (shown.text, Some(eye))

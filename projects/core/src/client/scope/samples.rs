@@ -132,6 +132,10 @@ fn threads() -> Vec<T> {
             pinned: true,
         },
         T::Pins { thread_id: id() },
+        T::ResolvePath {
+            thread_id: id(),
+            path: word(),
+        },
         T::Seen { thread_id: id() },
         T::ClearAgents {
             thread_id: id(),
@@ -193,6 +197,8 @@ fn work() -> Vec<W> {
         },
         W::ChangedFiles { thread_id: id() },
         W::FileChanges { thread_id: id() },
+        W::ChatOutputs { thread_id: id() },
+        W::ChatChanges { thread_id: id() },
         W::PlanTasks {
             thread_id: id(),
             done_before: None,
@@ -298,6 +304,11 @@ fn settings() -> Vec<S> {
             contract: word(),
             host: word(),
             plugin: word(),
+        },
+        S::PluginSetting {
+            plugin: word(),
+            key: word(),
+            value: Some(word()),
         },
         S::PluginSecret {
             plugin: word(),
@@ -549,6 +560,8 @@ fn rest() -> Vec<R> {
         R::Permissions(Pe::OpenSettings(Kind::Microphone)),
         R::Permissions(Pe::Test(Kind::ScreenRecording)),
         R::UsageReport { since_ms: 0 },
+        R::Pressed { control: word() },
+        R::LinkPreview { url: word() },
         R::Voice(V::Transcribe { audio: Vec::new() }),
         R::Voice(V::Speak { text: word() }),
         R::Voice(V::Models),

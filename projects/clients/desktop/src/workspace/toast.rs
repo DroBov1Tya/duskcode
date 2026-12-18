@@ -1,6 +1,7 @@
 //! A short note over any page that goes away on its own: information, not an error.
 //! Errors stay in `notice`, shown until they are dismissed.
 
+use crate::ui::Reported;
 use crate::ui::elevation::{Elevation, Level};
 use std::time::{Duration, Instant};
 
@@ -59,16 +60,19 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                             .max_w(px(480.))
                             .px_3()
                             .py_2()
-                            .rounded_lg()
+                            .rounded(px(crate::ui::radius::M))
                             .elevation(Level::Floating, cx)
                             .text_color(theme.popover_foreground)
                             .meta()
                             .cursor_pointer()
                             .child(crate::pages::chat::keys::mask(text, cx).into_owned())
-                            .on_click(cx.listener(|ws, _, _, cx| {
-                                ws.toast = None;
-                                cx.notify();
-                            })),
+                            .on_press(
+                                "toast.dismiss",
+                                cx.listener(|ws, _, _, cx| {
+                                    ws.toast = None;
+                                    cx.notify();
+                                }),
+                            ),
                     )),
                     motion::RISE,
                 ),

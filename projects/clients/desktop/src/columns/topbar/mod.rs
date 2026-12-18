@@ -5,6 +5,7 @@
 pub mod history;
 mod sky;
 
+use crate::ui::Reported;
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Icon, IconName, IconNamed,
@@ -19,7 +20,7 @@ use crate::{
     modal::Modal,
     ui::layout::Part,
     ui::{Type, widgets},
-    workspace::{Center, Right, Workspace},
+    workspace::{Center, Workspace},
 };
 
 pub const HEIGHT: f32 = crate::ui::size::BAR;
@@ -38,9 +39,16 @@ pub fn render(
     let (border, muted) = (theme.border, theme.muted_foreground);
     let chat = ws.center == Center::Chat && ws.shown.is_some();
     let menu_x = window.viewport_size().width - px(220.);
-    let glow = sky::glow(ws, cx);
-    let stars = sky::stars(ws, cx);
-    let star = sky::star(ws, cx);
+    let sky = sky::state(ws, cx);
+    let star = matches!(sky, Some(sky::Sky::Idle))
+        .then(|| sky::star(ws, cx))
+        .flatten();
+    let status = match sky {
+        Some(sky::Sky::Waiting) => Some(("Needs input", theme.warning)),
+        Some(sky::Sky::Working(_)) => Some(("Working", theme.primary)),
+        _ => None,
+    }
+    .filter(|_| !ws.quiet && chat && window.viewport_size().width >= px(1000.));
     // Quiet thins the header to a line that only names the chat.
     let height = if ws.quiet { QUIET_HEIGHT } else { HEIGHT };
     div()
@@ -50,8 +58,7 @@ pub fn render(
         .flex_row()
         .items_center()
         .relative()
-        .when_some(glow, |bar, glow| bar.bg(glow))
-        .children(stars)
+        .when_some(sky, |bar, state| bar.bg(sky::glow(state)))
         .child(nav(ws, nav_width, border, cx))
         .child(
             div()
@@ -66,7 +73,24 @@ pub fn render(
                 .pr_3()
                 .child(title(ws, muted, cx))
                 .children(star)
-                .child(div().flex_1())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .relative()
+                        .overflow_hidden()
+                        .children(sky.map(|state| sky::stars(state, cx))),
+                )
+                .when_some(status, |bar, (label, color)| {
+                    bar.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(color)
+                            .px_2()
+                            .child(label),
+                    )
+                })
                 .children(tools(ws, chat, menu_x, cx)),
         )
 }
@@ -93,28 +117,37 @@ fn tool_of(
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
     Some(match part {
-        // Shown under the same condition as the Changes module of the right panel.
-        Part::Review if chat && ws.has_content(Right::Git) => tool(
+        // Shown while the project is a repository, as the full view of the changes is.
+        Part::Review if chat && ws.has_repository() => tool(
             "top-review",
             Icon::default().path(crate::ui::icons::GIT_COMPARE),
             "Review the changes",
         )
-        .on_click(cx.listener(|ws, _, _, cx| ws.open_review(cx)))
+        .on_press(
+            "header.review",
+            cx.listener(|ws, _, _, cx| ws.open_review(cx)),
+        )
         .into_any_element(),
         Part::Search => tool("top-search", IconName::Search, "Search the chats")
-            .on_click(cx.listener(|ws, _, _, cx| {
-                ws.modal = Some(Modal::Search);
-                cx.notify();
-            }))
+            .on_press(
+                "header.search",
+                cx.listener(|ws, _, _, cx| {
+                    ws.modal = Some(Modal::Search);
+                    cx.notify();
+                }),
+            )
             .into_any_element(),
         // The same menu a right click on the chat in the sidebar opens.
         Part::More if chat => {
             let thread_id = ws.shown.clone()?;
             tool("top-more", IconName::Ellipsis, "More")
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.chat_menu = Some((thread_id.clone(), point(menu_x, px(HEIGHT))));
-                    cx.notify();
-                }))
+                .on_press(
+                    "header.more",
+                    cx.listener(move |ws, _, _, cx| {
+                        ws.chat_menu = Some((thread_id.clone(), point(menu_x, px(HEIGHT))));
+                        cx.notify();
+                    }),
+                )
                 .into_any_element()
         }
         Part::Plugins => crate::plugins::place::header(ws, cx)?,
@@ -123,7 +156,10 @@ fn tool_of(
             crate::ui::icons::filled(IconName::PanelRight.path(), !(ws.right_hidden || ws.quiet)),
             "Show or hide the side panel",
         )
-        .on_click(cx.listener(|ws, _, _, cx| ws.toggle_side_panel(cx)))
+        .on_press(
+            "header.side_panel",
+            cx.listener(|ws, _, _, cx| ws.toggle_side_panel(cx)),
+        )
         .into_any_element(),
         _ => return None,
     })
@@ -153,10 +189,13 @@ fn nav(ws: &Workspace, width: Pixels, border: Hsla, cx: &mut Context<Workspace>)
                     "Hide the places"
                 },
             )
-            .on_click(cx.listener(|ws, _, _, cx| {
-                ws.rail_hidden = !ws.rail_hidden;
-                cx.notify();
-            })),
+            .on_press(
+                "header.rail",
+                cx.listener(|ws, _, _, cx| {
+                    ws.rail_hidden = !ws.rail_hidden;
+                    cx.notify();
+                }),
+            ),
         )
         .child(
             tool(
@@ -164,22 +203,31 @@ fn nav(ws: &Workspace, width: Pixels, border: Hsla, cx: &mut Context<Workspace>)
                 crate::ui::icons::filled(IconName::PanelLeft.path(), !(ws.left_hidden || ws.quiet)),
                 "Show or hide the chats",
             )
-            .on_click(cx.listener(|ws, _, _, cx| ws.toggle_sidebar(cx))),
+            .on_press(
+                "header.sidebar",
+                cx.listener(|ws, _, _, cx| ws.toggle_sidebar(cx)),
+            ),
         )
         .child(
             tool("top-back", IconName::ArrowLeft, "Back")
                 .disabled(!ws.history.can_go_back())
-                .on_click(cx.listener(|ws, _, _, cx| ws.go(true, cx))),
+                .on_press("header.back", cx.listener(|ws, _, _, cx| ws.go(true, cx))),
         )
         .child(
             tool("top-forward", IconName::ArrowRight, "Forward")
                 .disabled(!ws.history.can_go_forward())
-                .on_click(cx.listener(|ws, _, _, cx| ws.go(false, cx))),
+                .on_press(
+                    "header.forward",
+                    cx.listener(|ws, _, _, cx| ws.go(false, cx)),
+                ),
         )
         // The name fills the room left over the sidebar; with the sidebar hidden there
         // is none, and it steps aside.
         .when(width >= px(NAV_MIN + 110.), |nav| {
             nav.child(div().flex_1())
+                .when(width >= px(NAV_MIN + 140.), |nav| {
+                    nav.child(widgets::wordmark::horizon(20., cx).mr_1())
+                })
                 .child(
                     div()
                         .text_size(rems(1.02))

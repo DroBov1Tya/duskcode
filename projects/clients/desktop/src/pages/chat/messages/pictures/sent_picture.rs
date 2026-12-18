@@ -2,6 +2,7 @@
 //! from the core by the source's name, never from a path; a click opens one large.
 
 use crate::ui::elevation::{Elevation, Level};
+use crate::ui::{OwnsPress, Reported};
 use std::sync::Arc;
 
 use gpui_kit::{component::ActiveTheme, *};
@@ -22,12 +23,12 @@ pub enum SentPicture {
 }
 
 /// The sources a message names whose names look like pictures; the core checks the bytes.
-pub fn picture_names(text: &str) -> Vec<String> {
-    use dusk_protocol::thread::{Part, split};
-    split(text)
-        .into_iter()
+pub fn picture_names(parts: &[dusk_protocol::thread::Part<'_>]) -> Vec<String> {
+    use dusk_protocol::thread::Part;
+    parts
+        .iter()
         .filter_map(|part| match part {
-            Part::Source(name) if is_picture_name(name) => Some(name.to_owned()),
+            Part::Source(name) if is_picture_name(name) => Some((*name).to_owned()),
             _ => None,
         })
         .collect()
@@ -52,8 +53,13 @@ fn format(bytes: &[u8]) -> Option<ImageFormat> {
 
 impl Workspace {
     /// Asks the core once for each picture of a message not yet asked for.
-    pub fn load_sent_pictures(&mut self, thread_id: &str, text: &str, cx: &mut Context<Self>) {
-        for name in picture_names(text) {
+    pub fn load_sent_pictures(
+        &mut self,
+        thread_id: &str,
+        names: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        for name in names {
             let slot = (thread_id.to_owned(), name.clone());
             if self.sent_pictures.contains_key(&slot) {
                 continue;
@@ -88,10 +94,9 @@ pub fn sent_pictures(
     ws: &Workspace,
     thread_id: &str,
     key: &str,
-    text: &str,
+    names: Vec<String>,
     cx: &mut Context<Workspace>,
 ) -> Option<Div> {
-    let names = picture_names(text);
     if names.is_empty() {
         return None;
     }
@@ -103,7 +108,7 @@ pub fn sent_pictures(
             .w(px(WIDTH))
             .h(px(HEIGHT))
             .flex_none()
-            .rounded_lg()
+            .rounded(px(crate::ui::radius::M))
             .overflow_hidden()
             .elevation(Level::Raised, cx);
         match ws.sent_pictures.get(&(thread_id.to_owned(), name.clone())) {
@@ -111,17 +116,21 @@ pub fn sent_pictures(
                 let large = image.clone();
                 let tile = tile
                     .cursor_pointer()
+                    .owns_press()
                     .hover(|tile| tile.opacity(0.9))
                     .active(|tile| tile.opacity(0.8))
                     .child(
                         img(image.clone())
                             .size_full()
-                            .rounded_lg()
+                            .rounded(px(crate::ui::radius::M))
                             .object_fit(ObjectFit::Cover),
                     )
-                    .on_click(cx.listener(move |ws, _, window, cx| {
-                        ws.open_picture(large.clone().into(), window, cx);
-                    }));
+                    .on_press(
+                        "chat.open_sent_picture",
+                        cx.listener(move |ws, _, window, cx| {
+                            ws.open_picture(large.clone().into(), window, cx);
+                        }),
+                    );
                 super::menu::with_menu(tile, name, super::menu::Bytes::Held(image.clone()), cx)
                     .into_any_element()
             }

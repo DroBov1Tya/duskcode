@@ -163,6 +163,8 @@ fn a_scope_bound_to_threads_reaches_nothing_but_threads() {
                 | Request::Store(_)
                 | Request::Voice(_)
                 | Request::UsageReport { .. }
+                | Request::Pressed { .. }
+                | Request::LinkPreview { .. }
                 | Request::SystemReport
                 | Request::Permissions(_)
                 | Request::InstallUpdate { .. }
@@ -215,6 +217,7 @@ fn reading_and_writing_shared_threads_is_this_list_and_no_more() {
         "thread.pins",
         "thread.rename",
         "thread.resend_local_unsent",
+        "thread.resolve_path",
         "thread.resume",
         "thread.search",
         "thread.seen",
@@ -225,6 +228,8 @@ fn reading_and_writing_shared_threads_is_this_list_and_no_more() {
         "thread.unqueue",
         "work.card",
         "work.changed_files",
+        "work.chat_changes",
+        "work.chat_outputs",
         "work.confirm_task",
         "work.deliver_team",
         "work.events",

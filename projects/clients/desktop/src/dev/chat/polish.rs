@@ -139,6 +139,10 @@ pub fn fake(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
             tool("a1", "read_file", "src/lib.rs", ToolState::Done),
             tool("a2", "search_files", "ttl", ToolState::Done),
             tool("a3", "edit_file", "src/lib.rs", ToolState::Done),
+            said(
+                "The deadline is in [the cache](src/lib.rs); now the tests.",
+                "",
+            ),
             tool(
                 "a4",
                 "run_command",
@@ -147,6 +151,17 @@ pub fn fake(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
             ),
             tool("a5", "edit_file", "src/lib.rs", ToolState::Done),
             tool("a6", "run_command", "cargo test -p cache", ToolState::Done),
+            // A picture the agent showed on the way travels with its answer.
+            Item::Image {
+                card: dusk_protocol::tools::Card {
+                    id: "0000-c4a7".into(),
+                    title: Some("Test run".into()),
+                    description: Some("14 passed after the deadline.".into()),
+                    ..Default::default()
+                },
+                call_id: Some("a7".into()),
+                aside: false,
+            },
             said(ANSWER, ""),
             Item::User {
                 text: "Can `ttl` be changed while the cache runs?".into(),
@@ -175,20 +190,22 @@ pub fn fake(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
         0,
     );
     let now = now_ms();
-    chat.activity_boundaries = vec![0, 9, chat.items.len()];
+    chat.activity_boundaries = vec![0, 11, chat.items.len()];
     chat.boundary_times = vec![now - 600_000, now - 466_000, now - 430_000];
     chat.boundary_spend = vec![None, Some((48_200, 212_000)), Some((6_100, 31_000))];
     chat.tokens = Some((58_400, 128_000));
     chat.cost = Some("$0.24".into());
-    for (at, id) in [(0, "m1"), (8, "m2"), (9, "m3"), (11, "m4")] {
+    for (at, id) in [(0, "m1"), (10, "m2"), (11, "m3"), (13, "m4")] {
         chat.set_message_id(at, id.into());
     }
     chat.pins = pins(now);
     chat.tasks = tasks(now);
     // The picture card reads its file from the pictures folder of the throwaway profile.
-    let folder = ws.status.artifacts_dir.join("0000-face");
-    if std::fs::create_dir_all(&folder).is_ok() {
-        let _ = std::fs::write(folder.join("image"), super::super::screenshot::demo_png());
+    for card in ["0000-face", "0000-c4a7"] {
+        let folder = ws.status.artifacts_dir.join(card);
+        if std::fs::create_dir_all(&folder).is_ok() {
+            let _ = std::fs::write(folder.join("image"), super::super::screenshot::demo_png());
+        }
     }
     // What the two edits of the first turn changed, as the ledger would answer.
     let edited = |id: &str, diff: &str| dusk_protocol::project::FileChange {
@@ -226,9 +243,9 @@ pub fn fake(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
     ];
     let thread_id = ws.shown.clone().unwrap_or_else(|| "shot".to_owned());
     if value == "chat-open" {
-        use crate::pages::chat::messages::ACTIVITY;
-        ws.unfolded.insert((thread_id.clone(), 1 | ACTIVITY));
-        ws.unfolded.insert((thread_id.clone(), 5 | STEP));
+        use crate::pages::chat::messages::TURN;
+        ws.unfolded.insert((thread_id.clone(), 1 | TURN));
+        ws.unfolded.insert((thread_id.clone(), 6 | STEP));
     }
     ws.dock.counts = Some((
         thread_id.clone(),
@@ -523,7 +540,18 @@ fn tasks(now: i64) -> Vec<Task> {
     ]
 }
 
-/// `fake=retry|unreachable|busy-threads|limits-high|agent-tree|long-prompt`: states that need a live
+/// The sent message of `fake=link-prompt`: paragraphs, a bare address longer than a line,
+/// one a little shorter than the 64 characters a link is drawn whole up to, and a
+/// labelled link.
+const LINK_PROMPT: &str = "Сейчас при запуске приложение проверяет версию и, если есть новая, \
+показывает простое окно. Хочется, чтобы обновление выглядело так же аккуратно, как установка.\n\
+Вот как это сделано у других: https://github.com/example-org/handbook/blob/main/docs/updates/n/09-linux-app-updates-and-rollbacks.md\n\
+И короткая заметка: https://example.com/notes/2026/updates-for-linux-phones-v2\n\n\
+[Обсуждение экрана обновления на форуме разработчиков](https://example.com/forum/t/1234)\n\n\
+В то же время предлагаем обновление, которое уже скачано и подтягивает изменения в фоне, \
+и предлагает установку. Начни с классного экрана обновления телефона.";
+
+/// `fake=retry|unreachable|busy-threads|limits-high|agent-tree|long-prompt|link-prompt`: states that need a live
 /// provider, a running turn or a broken config to come by.
 pub fn state(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
     use dusk_protocol::{
@@ -614,6 +642,23 @@ pub fn state(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
                 ));
             }
         }
+        // A sent message of plain paragraphs with long links, then a turn that thinks
+        // and starts to answer under it: the rows after it stand below its last line,
+        // and no link runs past the bubble's edge.
+        "link-prompt" => {
+            if let Some(chat) = ws.chats.get_mut(&shown) {
+                chat.add_user(LINK_PROMPT.to_owned(), Some(901), now_ms());
+                chat.apply(ThreadEvent::TurnStarted(turn(&shown, None)));
+                chat.apply(ThreadEvent::Model(
+                    dusk_protocol::model::ModelEvent::Reasoning("Let me look.".into()),
+                ));
+                chat.apply(ThreadEvent::Model(dusk_protocol::model::ModelEvent::Text(
+                    "Посмотрю структуру `update_fr` и существующий экран установки, затем \
+                     сделаю экран обновления в том же стиле и проверю сборку."
+                        .into(),
+                )));
+            }
+        }
         // A tree of agents with levels, links both ways, and what could not be read.
         "agent-tree" => agent_tree(ws),
         kind if kind.starts_with("activity-") => {
@@ -624,7 +669,7 @@ pub fn state(ws: &mut Workspace, value: &str, cx: &mut Context<Workspace>) {
     cx.notify();
 }
 
-/// `fake=activity-thinking|stalled|writing|planning|steps|command|command-open|agents|waiting|compacting`: a
+/// `fake=activity-thinking|stalled|writing|planning|steps|command|command-open|mcp|agents|waiting|compacting`: a
 /// turn of the shown chat in each kind of work the working row tells apart (`fake=retry`
 /// and `fake=unreachable` are the held one).
 fn activity(ws: &mut Workspace, shown: &str, kind: &str, turn: dusk_protocol::thread::Turn) {
@@ -668,7 +713,7 @@ fn activity(ws: &mut Workspace, shown: &str, kind: &str, turn: dusk_protocol::th
              that row is sent back to its top. Keeping the scroll anchor through the measure"
                 .into(),
         ))],
-        // The call of an edit is still streaming: the row says Editing already.
+        // The call of an edit is still streaming: the row says its description already.
         "editing" => vec![
             ThreadEvent::Model(ModelEvent::ToolCall {
                 index: 0,
@@ -702,6 +747,22 @@ fn activity(ws: &mut Workspace, shown: &str, kind: &str, turn: dusk_protocol::th
                 serde_json::json!({ "command": "cargo test -p cache", "description": "Run the cache tests" }),
             ),
             done("test", true),
+            // Two calls of an MCP server's tools, with and without a description.
+            call(
+                "note",
+                "pentacore__remember",
+                serde_json::json!({
+                    "text": "The cache keeps entries past their deadline",
+                    "description": "Note why the cache misses after a restart",
+                }),
+            ),
+            done("note", false),
+            call(
+                "notes",
+                "pentacore__list_notes",
+                serde_json::json!({ "topic": "cache" }),
+            ),
+            done("notes", false),
             call(
                 "find",
                 "search_files",
@@ -729,6 +790,26 @@ fn activity(ws: &mut Workspace, shown: &str, kind: &str, turn: dusk_protocol::th
                 serde_json::json!({
                     "command": "cargo test -p cache -- --nocapture",
                     "description": "Run the cache tests with their output",
+                }),
+            ),
+        ],
+        // An MCP server's tool runs: the live line names its server.
+        "mcp" => vec![
+            call(
+                "read",
+                "read_file",
+                serde_json::json!({
+                    "path": "src/cache.rs",
+                    "description": "Read how the cache stores its entries",
+                }),
+            ),
+            done("read", false),
+            call(
+                "note",
+                "pentacore__remember",
+                serde_json::json!({
+                    "text": "The cache keeps entries past their deadline",
+                    "description": "Note why the cache misses after a restart",
                 }),
             ),
         ],

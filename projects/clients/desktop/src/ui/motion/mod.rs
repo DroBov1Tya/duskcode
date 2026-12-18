@@ -4,7 +4,8 @@
 //! - Under the pointer (`hover`): a row's fill and the chosen row's fill fade at an even
 //!   pace, in over `HOVER_IN`, out over `HOVER_OUT`. In is the shorter, so a row is lit
 //!   before the eye asks; out trails, so a pointer crossing a list leaves a soft wake
-//!   instead of a flicker. A press is never eased: it answers on the frame.
+//!   instead of a flicker. A press answers on the frame it comes, stands at least
+//!   `PRESS_HOLD` and lets go eased over `PRESS_RELEASE` (`press`).
 //! - Entering (a menu, a note, a window): fades in and rises its last pixels on
 //!   `ease_out_quint`, nearly there in the first third, then a long soft stop.
 //! - Leaving (`linger`): back the way it came, a third shorter, on `ease_away`, which
@@ -15,10 +16,12 @@
 //!   it stands, then the list closes over it.
 //! - Following a value (`toward`): a gauge runs to its new share; a column follows its
 //!   requested width and can turn around before settling.
+//! - A finished turn's way (`TURN_FOLD`): its height runs to its one line as what it held
+//!   fades, the line coming in at the end; opened, the other way round.
 //! - Places: a page fades in over the last (`enter`), a page of a row slides (`slide`),
 //!   a moved row settles (`SETTLE`), a scroll to the newest message glides (`GLIDE`).
 //!
-//! Never moving: text being streamed, the caret, a focus ring, a press, what the keyboard
+//! Never moving: text being streamed, the caret, a focus ring, what the keyboard
 //! selects, the layout around something that fades (offsets are relative), the theme.
 //! Nothing scales (gpui cannot) and nothing bounces.
 //!
@@ -32,6 +35,7 @@
 //! 60 and 120 Hz, and asks for frames only until it settles. When the system asks for less
 //! motion, and in the screenshot tool, everything stands at its end.
 
+pub mod divider;
 pub mod hover;
 pub mod looping;
 pub mod press;
@@ -47,6 +51,11 @@ use gpui_kit::{
 pub const HOVER_IN: Duration = Duration::from_millis(60);
 /// Colour going when the pointer has left, and the chosen row's fill moving to another.
 pub const HOVER_OUT: Duration = Duration::from_millis(100);
+/// How long the pointer rests on a drag edge before it lights and answers, so sweeping
+/// across the window does not flash it or start a resize.
+pub const DIVIDER_HOVER_DELAY: Duration = Duration::from_millis(400);
+/// An armed drag edge lighting, and going out when the pointer has left.
+pub const DIVIDER_FADE: Duration = Duration::from_millis(120);
 /// A menu, a popup or a note appearing.
 pub const OPEN: Duration = Duration::from_millis(160);
 /// A menu, a popup or a note going.
@@ -57,6 +66,9 @@ pub const OPEN_WINDOW: Duration = Duration::from_millis(200);
 pub const CLOSE_WINDOW: Duration = Duration::from_millis(140);
 /// A fold opening.
 pub const UNFOLD: Duration = Duration::from_millis(180);
+/// A finished turn's way folding into its one line, or opening from it: a taller fold, so
+/// longer, and still settled within 300 ms.
+pub const TURN_FOLD: Duration = Duration::from_millis(300);
 /// Something taken out of a list fading before the list closes over it.
 pub const REMOVE: Duration = Duration::from_millis(160);
 /// The longest a scroll to the newest message glides before it is simply there.

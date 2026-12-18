@@ -58,6 +58,48 @@ async fn a_turn_compacts_at_the_threshold_set() {
     }
 }
 
+/// "Send now" while a turn compacts stops the turn as it stops a step: the message shows
+/// in the chat at once and is answered next, without another message to carry it.
+#[tokio::test]
+async fn send_now_during_a_compaction_is_answered_at_once() {
+    let state = thread_state("send_now_compacting").await;
+    let config = Arc::new(temp_live_config_with("send_now_compacting_config", PLAIN));
+    let provider = provider(vec![
+        big_call(),
+        // The summary is still being thought out when the user sends.
+        vec![Step::Hang],
+        answered("summary"),
+        answered("answer"),
+    ]);
+    let tool = Box::new(Command);
+    let (runner, input, mut output) =
+        runner_with(&state, &provider, &config, model(Some(5_000)), tool);
+    let asked = Arc::clone(&provider);
+    let client = async move {
+        input.send("go").await.unwrap();
+        // The step, then the summary: sent once the model is writing it.
+        while asked.requests.lock().unwrap().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        input.send_now("now").await.unwrap();
+        let first = next_turn_finished(&mut output).await;
+        let second = next_turn_finished(&mut output).await;
+        drop(input);
+        drain(&mut output).await;
+        (first.status, second.status)
+    };
+    let (_, statuses) = tokio::join!(runner.run(), client);
+    assert_eq!(statuses, (TurnStatus::Interrupted, TurnStatus::Completed));
+    let transcript = transcript(&state).await;
+    let user = |text: &str| (MessageRole::User, text.to_owned());
+    assert!(transcript.contains(&user("now")), "{transcript:?}");
+    assert_eq!(
+        transcript.last(),
+        Some(&(MessageRole::Assistant, "answer".to_owned())),
+        "{transcript:?}"
+    );
+}
+
 /// Off, a context that outgrows the window is never compacted: the turn fails and says
 /// how to go on, once. On, the same turn compacts.
 #[tokio::test]

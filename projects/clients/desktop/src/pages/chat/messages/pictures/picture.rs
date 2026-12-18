@@ -1,5 +1,6 @@
 //! A picture the agent showed, as a card from the pictures folder.
 
+use crate::ui::{OwnsPress, Reported};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -114,22 +115,26 @@ pub fn picture(folder: &Path, image: &Picture, cx: &mut Context<Workspace>) -> A
                         .w(px(width))
                         .h(px(height))
                         .flex_none()
-                        .rounded_lg()
+                        .rounded(px(crate::ui::radius::M))
                         .overflow_hidden()
                         .bg(surface)
                         .cursor_pointer()
+                        .owns_press()
                         .hover(|card| card.opacity(0.9))
                         .active(|card| card.opacity(0.8))
                         // The clip of a box is square: the picture rounds its own corners.
                         .child(
                             img(path.clone())
                                 .size_full()
-                                .rounded_lg()
+                                .rounded(px(crate::ui::radius::M))
                                 .object_fit(ObjectFit::Contain),
                         )
-                        .on_click(cx.listener(move |ws, _, window, cx| {
-                            ws.open_picture(path.clone().into(), window, cx);
-                        })),
+                        .on_press(
+                            "chat.open_picture",
+                            cx.listener(move |ws, _, window, cx| {
+                                ws.open_picture(path.clone().into(), window, cx);
+                            }),
+                        ),
                     image.title.clone().unwrap_or_else(|| "picture".to_owned()),
                     super::menu::Bytes::File(saved),
                     cx,

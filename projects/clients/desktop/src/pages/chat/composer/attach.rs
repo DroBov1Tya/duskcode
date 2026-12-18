@@ -1,6 +1,7 @@
 //! What goes with the message: files, folders, pasted pictures and long pastes, shown as a
 //! strip above the text, and the menu that adds them.
 
+use crate::ui::Reported;
 use crate::ui::Type;
 use crate::ui::elevation::{Elevation, Level};
 use gpui_kit::{
@@ -42,18 +43,21 @@ pub fn strip(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Stateful<Div
             .small()
             .icon(IconName::Close)
             .tooltip("Remove the attachment")
-            .on_click(cx.listener(move |ws, _, _, cx| {
-                if index < ws.attachments.len() {
-                    ws.attachments.remove(index);
-                }
-                cx.notify();
-            }));
+            .on_press(
+                "composer.remove_attachment",
+                cx.listener(move |ws, _, _, cx| {
+                    if index < ws.attachments.len() {
+                        ws.attachments.remove(index);
+                    }
+                    cx.notify();
+                }),
+            );
         row = row.child(if is_picture(path) {
             div()
                 .relative()
                 .flex_none()
                 .size(px(THUMB))
-                .rounded_xl()
+                .rounded(px(crate::ui::radius::L))
                 .overflow_hidden()
                 .border_1()
                 .border_color(border)
@@ -68,7 +72,7 @@ pub fn strip(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Stateful<Div
                 .gap_1()
                 .h(px(THUMB))
                 .pl_3()
-                .rounded_xl()
+                .rounded(px(crate::ui::radius::L))
                 .bg(raised)
                 .meta()
                 .child({
@@ -91,7 +95,9 @@ pub fn strip(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Stateful<Div
                             muted,
                         ))
                         .child(name)
-                        .on_click(move |_, _, cx| cx.reveal_path(&shown))
+                        .on_press("composer.reveal_attachment", move |_, _, cx| {
+                            cx.reveal_path(&shown)
+                        })
                 })
                 .child(remove)
         });
@@ -106,7 +112,7 @@ pub fn strip(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Stateful<Div
                 .gap_1()
                 .h(px(THUMB))
                 .pl_3()
-                .rounded_xl()
+                .rounded(px(crate::ui::radius::L))
                 .bg(raised)
                 .meta()
                 .child(crate::ui::widgets::icon(IconName::FileText, muted))
@@ -117,12 +123,15 @@ pub fn strip(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Stateful<Div
                         .small()
                         .icon(IconName::Close)
                         .tooltip("Remove the pasted text")
-                        .on_click(cx.listener(move |ws, _, _, cx| {
-                            if index < ws.pastes.len() {
-                                ws.pastes.remove(index);
-                            }
-                            cx.notify();
-                        })),
+                        .on_press(
+                            "composer.remove_paste",
+                            cx.listener(move |ws, _, _, cx| {
+                                if index < ws.pastes.len() {
+                                    ws.pastes.remove(index);
+                                }
+                                cx.notify();
+                            }),
+                        ),
                 ),
         );
     }
@@ -164,7 +173,7 @@ pub fn attach_menu(has_chat: bool, cx: &mut Context<Workspace>) -> Stateful<Div>
         .p_1()
         .flex()
         .flex_col()
-        .rounded_xl()
+        .rounded(px(crate::ui::radius::L))
         .elevation(Level::Floating, cx)
         .child(
             crate::ui::widgets::row("attach-files", false, cx)
@@ -173,7 +182,10 @@ pub fn attach_menu(has_chat: bool, cx: &mut Context<Workspace>) -> Stateful<Div>
                     theme.muted_foreground,
                 ))
                 .child("Files")
-                .on_click(cx.listener(|ws, _, window, cx| ws.attach(false, window, cx))),
+                .on_press(
+                    "composer.attach_files",
+                    cx.listener(|ws, _, window, cx| ws.attach(false, window, cx)),
+                ),
         )
         .children(has_chat.then(|| {
             crate::ui::widgets::row("attach-plan", false, cx)
@@ -182,10 +194,13 @@ pub fn attach_menu(has_chat: bool, cx: &mut Context<Workspace>) -> Stateful<Div>
                     theme.muted_foreground,
                 ))
                 .child("Plan")
-                .on_click(cx.listener(|ws, _, _, cx| {
-                    ws.attach_open = false;
-                    ws.edit_plan(cx);
-                }))
+                .on_press(
+                    "composer.attach_plan",
+                    cx.listener(|ws, _, _, cx| {
+                        ws.attach_open = false;
+                        ws.edit_plan(cx);
+                    }),
+                )
         }))
         .child(
             crate::ui::widgets::row("attach-folders", false, cx)
@@ -194,7 +209,10 @@ pub fn attach_menu(has_chat: bool, cx: &mut Context<Workspace>) -> Stateful<Div>
                     theme.muted_foreground,
                 ))
                 .child("Folders")
-                .on_click(cx.listener(|ws, _, window, cx| ws.attach(true, window, cx))),
+                .on_press(
+                    "composer.attach_folders",
+                    cx.listener(|ws, _, window, cx| ws.attach(true, window, cx)),
+                ),
         )
         .on_mouse_down_out(cx.listener(|ws, _, _, cx| {
             ws.attach_open = false;

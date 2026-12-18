@@ -3,6 +3,7 @@
 //! figure with a bubble that says what it does this moment: thinking, writing, or the tool
 //! it runs. A figure that works moves; one that is done rests. A click opens its chat.
 
+use crate::ui::Reported;
 use crate::ui::press::Press;
 use dusk_protocol::{
     system::now_ms,
@@ -14,7 +15,9 @@ use gpui_kit::{
     component::{
         ActiveTheme, Colorize, IconName,
         button::{Button, ButtonVariants},
+        tooltip::Tooltip,
     },
+    prelude::FluentBuilder,
     *,
 };
 
@@ -69,7 +72,7 @@ pub fn render(ws: &Workspace, thread_id: &str, wide: bool, cx: &mut Context<Work
             .flex_col()
             .gap_1()
             .p_2()
-            .rounded_lg()
+            .rounded(px(crate::ui::radius::M))
             .bg(surface)
             .child(
                 div()
@@ -138,7 +141,10 @@ pub fn render(ws: &Workspace, thread_id: &str, wide: bool, cx: &mut Context<Work
                         .ghost()
                         .label("Clear finished")
                         .tooltip("Take the agents that are done off the list")
-                        .on_click(cx.listener(|ws, _, _, cx| ws.clear_agents(None, cx)))
+                        .on_press(
+                            "subagents.clear_finished",
+                            cx.listener(|ws, _, _, cx| ws.clear_agents(None, cx)),
+                        )
                 })),
         )
         .child(stage)
@@ -149,6 +155,8 @@ pub fn render(ws: &Workspace, thread_id: &str, wide: bool, cx: &mut Context<Work
 struct Progress {
     steps: usize,
     said: Option<String>,
+    /// What it does now in its model's words, while a step of it runs and said so.
+    doing: Option<String>,
     /// `42% context · 1 compaction`, once known.
     context: Option<String>,
 }
@@ -172,6 +180,7 @@ fn progress(
     Progress {
         steps,
         said,
+        doing: transcript.work(now_ms()).and_then(|work| work.description),
         context: transcript.context_line(),
     }
 }
@@ -221,17 +230,23 @@ fn figure(
         AgentState::Failed => danger,
         _ => signal,
     };
-    // What it does now: the fixed words of the kind of its state, as the chat's live
-    // line says them. Never its model's own words.
+    // What it does now, as the chat's live line says it: its step's description while
+    // a step runs and said so, else the fixed words of the kind of its state.
     use dusk_protocol::thread::LiveKind;
-    let status = match &agent.state {
-        AgentState::Thinking => LiveKind::Thinking.label(),
-        AgentState::Writing => LiveKind::Answering.label(),
-        AgentState::Tool(name) => LiveKind::of_tool(name).label(),
-        AgentState::Done => "Done",
-        AgentState::Failed => "Failed",
-    }
-    .to_owned();
+    let doing = progress
+        .as_ref()
+        .and_then(|p| p.doing.clone())
+        .filter(|_| matches!(agent.state, AgentState::Tool(_)));
+    let status = doing.clone().unwrap_or_else(|| {
+        match &agent.state {
+            AgentState::Thinking => LiveKind::Thinking.label(),
+            AgentState::Writing => LiveKind::Answering.label(),
+            AgentState::Tool(name) => LiveKind::of_tool(name).label(),
+            AgentState::Done => "Done",
+            AgentState::Failed => "Failed",
+        }
+        .to_owned()
+    });
     let open = id.to_owned();
     div()
         .id(SharedString::from(format!("agents-row-{id}")))
@@ -244,7 +259,7 @@ fn figure(
         .items_center()
         .gap_2()
         .p_2()
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .cursor_pointer()
         .hover(move |row| row.bg(hover))
         .press(hover, cx)
@@ -296,6 +311,7 @@ fn figure(
                         .gap_2()
                         .child(
                             div()
+                                .id(SharedString::from(format!("agents-doing-{id}")))
                                 .flex_1()
                                 .min_w_0()
                                 .meta()
@@ -304,6 +320,12 @@ fn figure(
                                     muted
                                 } else {
                                     color
+                                })
+                                .when_some(doing, |line, doing| {
+                                    let tip = SharedString::from(doing);
+                                    line.tooltip(move |window, cx| {
+                                        Tooltip::new(tip.clone()).build(window, cx)
+                                    })
                                 })
                                 .child(status),
                         )
@@ -342,10 +364,13 @@ fn figure(
                     .ghost()
                     .icon(IconName::Square)
                     .tooltip("Stop this agent")
-                    .on_click(cx.listener(move |ws, _, _, cx| {
-                        cx.stop_propagation();
-                        ws.stop_agent(&id, cx);
-                    }))
+                    .on_press(
+                        "subagents.stop",
+                        cx.listener(move |ws, _, _, cx| {
+                            cx.stop_propagation();
+                            ws.stop_agent(&id, cx);
+                        }),
+                    )
             } else {
                 let id = id.to_owned();
                 Button::new(SharedString::from(format!("agent-clear-{id}")))
@@ -353,17 +378,23 @@ fn figure(
                     .ghost()
                     .icon(IconName::Close)
                     .tooltip("Take it off the list")
-                    .on_click(cx.listener(move |ws, _, _, cx| {
-                        cx.stop_propagation();
-                        ws.clear_agents(Some(&id), cx);
-                    }))
+                    .on_press(
+                        "subagents.clear",
+                        cx.listener(move |ws, _, _, cx| {
+                            cx.stop_propagation();
+                            ws.clear_agents(Some(&id), cx);
+                        }),
+                    )
             }
         }))
         .child(widgets::icon(IconName::ChevronRight, muted))
-        .on_click(cx.listener(move |ws, _, window, cx| {
-            ws.open_agent_chat(&open, cx);
-            ws.modal_focus.focus(window, cx);
-        }))
+        .on_press(
+            "subagents.open",
+            cx.listener(move |ws, _, window, cx| {
+                ws.open_agent_chat(&open, cx);
+                ws.modal_focus.focus(window, cx);
+            }),
+        )
 }
 
 /// `backend-engineer · gpt-5.5 · high`: the row is narrow, so the model goes without its

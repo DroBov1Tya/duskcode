@@ -97,32 +97,48 @@ enum Part {
     Thought,
 }
 
-/// What the list draws: one item, or what the agent did on its way to an answer, folded
-/// into one line that says how long it worked. Items by their ID.
+/// What the list draws: one item, a turn's final answer with the pictures its tools
+/// showed, or what the agent did on its way to an answer, folded into one line. Items by
+/// their ID.
 #[derive(Clone, Debug, PartialEq)]
 enum Block {
     One(u64, Part),
+    /// The answer a finished turn ended on, and under it the pictures the agent showed
+    /// with a tool on the way, once each.
+    Final(u64, Part, Vec<u64>),
     Turn {
         /// The item the turn starts from, which names the fold.
         opener: u64,
         steps: Vec<(u64, Part)>,
-        /// From the user's message to the answer; `None` while the turn goes on.
+        /// How long a finished turn worked; `None` while it goes on.
         took: Option<i64>,
-        /// The answer of a finished turn, which says how long the turn worked.
-        answer: Option<u64>,
+        /// The turn ended on its answer: the fold is one line, "Worked for …", above it.
+        settled: bool,
     },
 }
 
-/// What tells one drawn block from another: whether it is a turn's fold, and its item, or
-/// for a fold the item its turn starts from. What a fold holds changes as its turn goes on
-/// and ends, but its name does not, so it is never drawn anew: an open fold stays open.
-type BlockKey = (bool, u64);
+/// What a block is: an item, the steps of a turn that runs or ended on its steps, or the
+/// way of a turn that ended on its answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Kind {
+    Item,
+    Steps,
+    Worked,
+}
+
+/// What tells one drawn block from another: its kind, and its item, or for a fold the
+/// item its turn starts from. What a fold holds changes as its turn goes on, but its name
+/// does not, so an open fold stays open; a turn that ends on its answer folds anew into
+/// one closed line.
+type BlockKey = (Kind, u64);
 
 impl Block {
     fn key(&self) -> BlockKey {
         match self {
-            Block::One(id, _) => (false, *id),
-            Block::Turn { opener, .. } => (true, *opener),
+            Block::One(id, _) | Block::Final(id, _, _) => (Kind::Item, *id),
+            Block::Turn {
+                opener, settled, ..
+            } => (if *settled { Kind::Worked } else { Kind::Steps }, *opener),
         }
     }
 }
@@ -133,8 +149,8 @@ fn opens_turn(item: &Item) -> bool {
 }
 
 /// What a finished turn folds away: all but its answer, the user's words, the blocks and
-/// Workshop cards the agent showed, the runs it started, the goal's verdict on it, and
-/// errors.
+/// Workshop cards the agent showed, the runs it started, the goal's verdict on it,
+/// notices and errors.
 fn folds(item: &Item) -> bool {
     !matches!(
         item,
@@ -145,12 +161,48 @@ fn folds(item: &Item) -> bool {
             | Item::Proposal { .. }
             | Item::Run(_)
             | Item::Goal(_)
+            | Item::Notice(_)
             | Item::Error(_)
     )
 }
 
+/// A step on the agent's way: a tool, a subagent's report, or thinking with no words.
+fn step(item: &Item) -> bool {
+    matches!(item, Item::Tool(_) | Item::Agent { .. })
+        || matches!(item, Item::Assistant { text, .. } if text.trim().is_empty())
+}
+
+/// A picture the agent showed with a tool, for the user to see.
+fn shown_picture(item: &Item) -> bool {
+    matches!(
+        item,
+        Item::Image {
+            call_id: Some(_),
+            aside: false,
+            ..
+        }
+    )
+}
+
+/// When the turn whose items end before `end` ended: the boundary that closed it, else
+/// its last item.
+fn ended(chat: &ChatLog, end: usize) -> Option<i64> {
+    chat.activity_boundaries
+        .binary_search(&end)
+        .ok()
+        .and_then(|at| chat.boundary_times.get(at).copied())
+        .or_else(|| chat.at(end.checked_sub(1)?))
+}
+
 /// The chat as blocks: each turn's way to its answer in one, the rest one by one.
+#[cfg(test)]
 fn blocks(chat: &ChatLog) -> Vec<Block> {
+    blocks_holding(chat, None)
+}
+
+/// The chat as blocks; the turn opened by `held` is drawn as it was while it ran, its way
+/// not yet folded, as the reader reads it.
+fn blocks_holding(chat: &ChatLog, held: Option<u64>) -> Vec<Block> {
     let items = &chat.items;
     let mut blocks = Vec::new();
     let mut at = 0;
@@ -160,9 +212,9 @@ fn blocks(chat: &ChatLog) -> Vec<Block> {
             .iter()
             .position(opens_turn)
             .map_or(items.len(), |offset| at + 1 + offset);
-        let open = end == items.len() && chat.working;
-        // The answer is the last thing said after the steps; while the turn goes on,
-        // everything is on the way.
+        let open = (end == items.len() && chat.working) || held == Some(chat.id(at));
+        // The answer is the last thing said; while the turn goes on, everything is on
+        // the way.
         let answer = (!open)
             .then(|| {
                 (at + 1..end).rev().find(|&index| {
@@ -170,14 +222,32 @@ fn blocks(chat: &ChatLog) -> Vec<Block> {
                 })
             })
             .flatten();
+        let started = opens_turn(&items[at]).then(|| chat.at(at)).flatten();
+        // A turn that ended on its answer, no step after it.
+        let settled = answer.filter(|&index| !items[index + 1..end].iter().any(step));
+        // The pictures its tools showed go under the answer, each once.
+        let mut pictures = Vec::new();
+        let mut cards: Vec<&str> = Vec::new();
+        if settled.is_some() {
+            for (index, item) in items.iter().enumerate().take(end).skip(at + 1) {
+                if let Item::Image { card, .. } = item
+                    && shown_picture(item)
+                    && !cards.contains(&card.id.as_str())
+                {
+                    cards.push(&card.id);
+                    pictures.push(chat.id(index));
+                }
+            }
+        }
+        // Those pictures are drawn there alone.
+        let attached = |item: &Item| settled.is_some() && shown_picture(item);
         // While the turn goes on, what the agent says stays in sight and only its steps
         // fold; once it is over, all but the answer folds.
         let folds_now = |item: &Item| {
             if open {
-                matches!(item, Item::Tool(_) | Item::Agent { .. })
-                    || matches!(item, Item::Assistant { text, .. } if text.trim().is_empty())
+                step(item)
             } else {
-                folds(item)
+                folds(item) && !attached(item)
             }
         };
         let mut steps: Vec<(u64, Part)> = (at + 1..end)
@@ -193,23 +263,48 @@ fn blocks(chat: &ChatLog) -> Vec<Block> {
             steps.push((chat.id(index), Part::Thought));
             answer_part = Part::Said;
         }
-        let started = opens_turn(&items[at]).then(|| chat.at(at)).flatten();
-        let took = answer
-            .zip(started)
-            .and_then(|(index, started)| Some(chat.at(index)? - started));
-        if !steps.is_empty() {
-            blocks.push(Block::Turn {
-                opener: chat.id(at),
-                steps,
-                took,
-                answer: answer.map(|index| chat.id(index)),
-            });
-        }
-        for (index, item) in items.iter().enumerate().take(end).skip(at + 1) {
-            if Some(index) == answer {
-                blocks.push(Block::One(chat.id(index), answer_part));
-            } else if !folds_now(item) {
-                blocks.push(Block::One(chat.id(index), Part::Whole));
+        let rows = |blocks: &mut Vec<Block>, from: usize, to: usize| {
+            for (index, item) in items.iter().enumerate().take(to).skip(from) {
+                if Some(index) == answer {
+                    blocks.push(match settled {
+                        Some(_) => Block::Final(chat.id(index), answer_part, pictures.clone()),
+                        None => Block::One(chat.id(index), answer_part),
+                    });
+                } else if !folds_now(item) && !attached(item) {
+                    blocks.push(Block::One(chat.id(index), Part::Whole));
+                }
+            }
+        };
+        match settled {
+            // What the turn showed on its way stays in sight above one line that holds
+            // the rest, then the answer and what came after it.
+            Some(index) => {
+                rows(&mut blocks, at + 1, index);
+                if !steps.is_empty() {
+                    let done = chat.answered_at(index).or_else(|| chat.at(index));
+                    blocks.push(Block::Turn {
+                        opener: chat.id(at),
+                        steps,
+                        took: done.zip(started).map(|(done, started)| done - started),
+                        settled: true,
+                    });
+                }
+                rows(&mut blocks, index, end);
+            }
+            None => {
+                if !steps.is_empty() {
+                    let took = (!open)
+                        .then(|| ended(chat, end).zip(started))
+                        .flatten()
+                        .map(|(done, started)| done - started);
+                    blocks.push(Block::Turn {
+                        opener: chat.id(at),
+                        steps,
+                        took,
+                        settled: false,
+                    });
+                }
+                rows(&mut blocks, at + 1, end);
             }
         }
         at = end;
@@ -230,10 +325,77 @@ pub fn Transcript(
     let scroller = NodeRef::<html::Div>::new();
     // The blocks follow the chat's shape alone: streamed text leaves them be.
     let shape = Memo::new(move |_| source.with(|c| (c.shape(), c.working)));
-    let all = Memo::new(move |_| {
-        shape.track();
-        source.with_untracked(blocks)
+    // The turn whose way the reader read when it ended, open until they leave it.
+    let held = StoredValue::new(None::<u64>);
+    let left = ArcTrigger::new();
+    let folding = StoredValue::new_local(None::<Folding>);
+    let all = Memo::new({
+        let left = left.clone();
+        move |before: Option<&Vec<Block>>| {
+            shape.track();
+            left.track();
+            let mut now = source.with_untracked(|c| blocks_holding(c, held.get_value()));
+            // A turn that ends on its answer folds its way into one line above it, read
+            // here before the list is drawn anew: in motion at the end of the list, at
+            // once out of sight, and not while the reader reads it.
+            let Some((opener, answer, gone)) = before.and_then(|before| new_fold(before, &now))
+            else {
+                return now;
+            };
+            let Some(div) = scroller.get_untracked() else {
+                return now;
+            };
+            let list: &web_sys::Element = div.unchecked_ref();
+            let way = elements(list, &gone);
+            match fold_way(
+                near_end(list),
+                in_sight(list, &way),
+                reduced(),
+                tall(list, &way, answer),
+            ) {
+                Way::Hold => {
+                    held.set_value(Some(opener));
+                    now = source.with_untracked(|c| blocks_holding(c, Some(opener)));
+                }
+                Way::Instant => hold_in_place(scroller, answer),
+                Way::Animate => {
+                    folding.set_value(ghost(list, &way, answer).map(|(from, nodes)| Folding {
+                        opener,
+                        answer,
+                        from,
+                        nodes,
+                    }))
+                }
+            }
+            now
+        }
     });
+    // A held way folds once the reader is at the end again or it is out of sight.
+    let leave = move |_| {
+        let Some(opener) = held.get_value() else {
+            return;
+        };
+        let Some(div) = scroller.get_untracked() else {
+            return;
+        };
+        let list: &web_sys::Element = div.unchecked_ref();
+        let unheld = source.with_untracked(|c| blocks_holding(c, None));
+        let gone = all
+            .with_untracked(|now| new_fold(now, &unheld))
+            .filter(|(at, ..)| *at == opener)
+            .map(|(_, _, gone)| gone)
+            .unwrap_or_default();
+        if fold_way(
+            near_end(list),
+            in_sight(list, &elements(list, &gone)),
+            true,
+            false,
+        ) != Way::Hold
+        {
+            held.set_value(None);
+            left.notify();
+        }
+    };
     let index = Memo::new(move |_| {
         all.with(|all| {
             all.iter()
@@ -263,22 +425,19 @@ pub fn Transcript(
         let Some(div) = scroller.get_untracked() else {
             return;
         };
-        let element: &web_sys::Element = div.unchecked_ref();
-        let near_end =
-            element.scroll_height() - element.scroll_top() - element.client_height() < 160;
-        if near_end {
+        if near_end(div.unchecked_ref()) {
             request_animation_frame(move || element_to_end(&scroller));
         }
     });
     let empty = move || source.with(|c| c.items.is_empty()) && pending().is_empty();
     let queued_thread = thread.clone();
     view! {
-        <div class="transcript" node_ref=scroller>
+        <div class="transcript" node_ref=scroller on:scroll=leave>
             <Show when=empty>
                 <div class="empty chat-empty"><h2>"What are we working on?"</h2><p>"Ask a question, explore your code, or start something new."</p></div>
             </Show>
             <For each=move || firsts.get() key=|key| *key let:key>
-                <BlockView all index key source thread=thread.clone() read_only />
+                <BlockView all index key source thread=thread.clone() read_only folding />
             </For>
             <For each=pending key=|(at, text)| (*at, text.clone()) let:pair>
                 <div class="msg user queued">
@@ -296,6 +455,7 @@ pub fn Transcript(
                                     " · "
                                     <button
                                         class="link quiet"
+                                        data-ui="chat.edit_unsent"
                                         title="Back into the composer; it is not sent"
                                         on:click=move |_| crate::chat::composer::message_box::take_back(thread.clone(), chat)
                                     >
@@ -315,6 +475,166 @@ pub fn Transcript(
     }
 }
 
+/// Whether the list is read at its end, which it then follows.
+fn near_end(element: &web_sys::Element) -> bool {
+    element.scroll_height() - element.scroll_top() - element.client_height() < 160
+}
+
+/// How a turn's way folds when it ends.
+#[derive(Debug, PartialEq)]
+enum Way {
+    /// Its height runs to the line as it fades.
+    Animate,
+    /// At once: out of sight, too tall to watch run, or motion is asked to stand still.
+    Instant,
+    /// Not yet: the reader reads it.
+    Hold,
+}
+
+/// How a way folds: `following` the list's end or not, the way `seen` or not, motion
+/// `still` or not, `tall` (more than a list and a half) or not.
+fn fold_way(following: bool, seen: bool, still: bool, tall: bool) -> Way {
+    match (seen, following) {
+        (false, _) => Way::Instant,
+        (true, false) => Way::Hold,
+        (true, true) if still || tall => Way::Instant,
+        (true, true) => Way::Animate,
+    }
+}
+
+/// The fold of a turn's way that `now` has and `before` had not: the turn's opener, its
+/// answer, and the blocks of `before` the fold takes in.
+fn new_fold(before: &[Block], now: &[Block]) -> Option<(u64, u64, Vec<BlockKey>)> {
+    let (opener, answer) = now.windows(2).rev().find_map(|pair| match pair {
+        [
+            turn @ Block::Turn {
+                settled: true,
+                opener,
+                ..
+            },
+            Block::Final(answer, ..),
+        ] if !before.iter().any(|b| b.key() == turn.key()) => Some((*opener, *answer)),
+        _ => None,
+    })?;
+    let from = before
+        .iter()
+        .position(|b| b.key() == (Kind::Item, opener))?;
+    let to = before
+        .iter()
+        .position(|b| b.key() == (Kind::Item, answer))?;
+    let kept: Vec<BlockKey> = now.iter().map(Block::key).collect();
+    let gone = before[from + 1..to.max(from + 1)]
+        .iter()
+        .map(Block::key)
+        .filter(|key| !kept.contains(key))
+        .collect();
+    Some((opener, answer, gone))
+}
+
+/// What a way's fold runs from: how tall the way stood, and copies of its blocks.
+struct Folding {
+    opener: u64,
+    answer: u64,
+    from: f64,
+    nodes: Vec<web_sys::Node>,
+}
+
+/// The drawn blocks of `keys` in the list, in order.
+fn elements(list: &web_sys::Element, keys: &[BlockKey]) -> Vec<web_sys::Element> {
+    keys.iter()
+        .filter_map(|(kind, id)| {
+            let selector = match kind {
+                Kind::Item => format!("[data-item=\"{id}\"]"),
+                Kind::Steps => format!("[data-turn=\"{id}\"]"),
+                Kind::Worked => return None,
+            };
+            list.query_selector(&selector).ok().flatten()
+        })
+        .collect()
+}
+
+/// Whether any of `way` is in sight in the list.
+fn in_sight(list: &web_sys::Element, way: &[web_sys::Element]) -> bool {
+    let view = list.get_bounding_client_rect();
+    way.iter().any(|element| {
+        let at = element.get_bounding_client_rect();
+        at.bottom() > view.top() && at.top() < view.bottom()
+    })
+}
+
+/// The answer `id` drawn in the list.
+fn answer_of(list: &web_sys::Element, id: u64) -> Option<web_sys::Element> {
+    list.query_selector(&format!("[data-item=\"{id}\"]"))
+        .ok()
+        .flatten()
+}
+
+/// From the top of the way to its answer, as it stands now.
+fn way_height(list: &web_sys::Element, way: &[web_sys::Element], answer: u64) -> Option<f64> {
+    let top = way.first()?.get_bounding_client_rect().top();
+    Some(answer_of(list, answer)?.get_bounding_client_rect().top() - top)
+}
+
+/// A way more than a list and a half tall is not watched run.
+fn tall(list: &web_sys::Element, way: &[web_sys::Element], answer: u64) -> bool {
+    way_height(list, way, answer)
+        .is_some_and(|height| height > 1.5 * f64::from(list.client_height()))
+}
+
+/// Whether the system asks for less motion.
+fn reduced() -> bool {
+    web_sys::window()
+        .and_then(|window| {
+            window
+                .match_media("(prefers-reduced-motion: reduce)")
+                .ok()
+                .flatten()
+        })
+        .is_some_and(|query| query.matches())
+}
+
+/// How tall a way stands and copies of its blocks, taken before the fold replaces them.
+fn ghost(
+    list: &web_sys::Element,
+    way: &[web_sys::Element],
+    answer: u64,
+) -> Option<(f64, Vec<web_sys::Node>)> {
+    let from = way_height(list, way, answer)?;
+    let nodes = way
+        .iter()
+        .filter_map(|element| element.clone_node_with_deep(true).ok())
+        .collect();
+    Some((from, nodes))
+}
+
+/// Keeps the answer `id` where the reader sees it while the list above it changes: its
+/// place is read now, before the change is drawn, and the list scrolled by what it moved
+/// once it is. A list that follows its end needs none, and an answer below the list's
+/// bottom moves nothing in sight.
+fn hold_in_place(scroller: NodeRef<html::Div>, id: u64) {
+    let Some(div) = scroller.get_untracked() else {
+        return;
+    };
+    let element: &web_sys::Element = div.unchecked_ref();
+    if near_end(element) {
+        return;
+    }
+    let Some(answer) = answer_of(element, id) else {
+        return;
+    };
+    let top = answer.get_bounding_client_rect().top();
+    if top > element.get_bounding_client_rect().bottom() {
+        return;
+    }
+    request_animation_frame(move || {
+        if let Some(div) = scroller.try_get_untracked().flatten() {
+            let element: &web_sys::Element = div.unchecked_ref();
+            let moved = answer.get_bounding_client_rect().top() - top;
+            element.set_scroll_top(element.scroll_top() + moved.round() as i32);
+        }
+    });
+}
+
 /// A scroll asked for just before the chat on screen changed finds its list gone: it
 /// does nothing then, rather than stop the page.
 fn element_to_end(scroller: &NodeRef<html::Div>) {
@@ -332,31 +652,25 @@ fn BlockView(
     source: Source,
     thread: Option<String>,
     read_only: bool,
+    folding: StoredValue<Option<Folding>, LocalStorage>,
 ) -> impl IntoView {
     let block = Memo::new(move |_| {
         let at = index.with(|index| index.get(&key).copied())?;
         all.with(|all| all.get(at).cloned())
     });
     match key {
-        (true, _) => view! { <TurnView block source /> }.into_any(),
-        (false, id) => {
+        (Kind::Steps, opener) => view! { <TurnView block source opener /> }.into_any(),
+        (Kind::Worked, opener) => view! { <WorkedView block source opener folding /> }.into_any(),
+        (Kind::Item, id) => {
             let part = Signal::derive(move || match block.get() {
-                Some(Block::One(_, part)) => part,
+                Some(Block::One(_, part) | Block::Final(_, part, _)) => part,
                 _ => Part::Whole,
             });
-            // How long the turn this item answers worked, from its fold.
-            let took = Memo::new(move |_| {
-                let at = index.with(|index| index.get(&key).copied())?;
-                all.with(|all| match all.get(at.checked_sub(1)?) {
-                    Some(Block::Turn {
-                        answer: Some(answer),
-                        took,
-                        ..
-                    }) if *answer == id => *took,
-                    _ => None,
-                })
+            let pictures = Memo::new(move |_| match block.get() {
+                Some(Block::Final(_, _, pictures)) => pictures,
+                _ => Vec::new(),
             });
-            view! { <ItemView id part took source thread read_only /> }.into_any()
+            view! { <ItemView id part pictures source thread read_only /> }.into_any()
         }
     }
 }
@@ -392,7 +706,7 @@ fn answer_text(source: Source, id: u64, rev: Memo<Option<u64>>, said: bool) -> S
 fn ItemView(
     id: u64,
     part: Signal<Part>,
-    took: Memo<Option<i64>>,
+    pictures: Memo<Vec<u64>>,
     source: Source,
     thread: Option<String>,
     read_only: bool,
@@ -411,7 +725,7 @@ fn ItemView(
     move || match answer.get() {
         Some(true) => {
             let thinking = Signal::derive(move || part.get() == Part::Whole);
-            assistant_view(id, thinking, rev, took, source, thread.get_value()).into_any()
+            assistant_view(id, thinking, rev, pictures, source, thread.get_value()).into_any()
         }
         Some(false) => (move || {
             rev.track();
@@ -528,7 +842,7 @@ fn fork_button(id: u64, source: Source, thread: Option<String>) -> Option<impl I
     })?;
     let thread = thread?;
     Some(view! {
-        <button class="icon" title="Fork from here" aria-label="Fork from here"
+        <button class="icon" data-ui="chat.fork" title="Fork from here" aria-label="Fork from here"
             on:click=move |_| state().fork_at(thread.clone(), message_id.clone())>
             <Icon name=IconName::GitFork />
         </button>
@@ -539,7 +853,7 @@ fn assistant_view(
     id: u64,
     thinking: Signal<bool>,
     rev: Memo<Option<u64>>,
-    took: Memo<Option<i64>>,
+    pictures: Memo<Vec<u64>>,
     source: Source,
     thread: Option<String>,
 ) -> impl IntoView {
@@ -556,7 +870,7 @@ fn assistant_view(
     let received = received(source, id);
     let fresh = RwSignal::new(());
     view! {
-        <div class="msg assistant" class:writing=writing on:mouseenter=move |_| fresh.set(())>
+        <div class="msg assistant" data-item=id class:writing=writing on:mouseenter=move |_| fresh.set(())>
             <Show when=move || thinking.get() && !reasoning.with(String::is_empty)>
                 <details class="reasoning">
                     <summary>"Thinking"</summary>
@@ -564,17 +878,23 @@ fn assistant_view(
                 </details>
             </Show>
             <Markdown text=text marks=true growing=writing />
+            // The pictures the agent showed on its way, whose steps are folded above.
+            <For each=move || pictures.get() key=|picture| *picture let:picture>
+                {match item_now(source, picture) {
+                    Some(Item::Image { card, .. }) => Some(view! { <ImageCard card /> }),
+                    _ => None,
+                }}
+            </For>
             <div class="msg-foot">
             <div class="msg-actions">
                 <CopyButton text label="Copy the answer" />
                 // A key read aloud is as good as shown, so it is read hidden.
-                <button class="icon" title="Listen" aria-label="Listen" on:click=move |_| voice::speak(text.with_untracked(|t| masked(t)))>
+                <button class="icon" data-ui="chat.listen" title="Listen" aria-label="Listen" on:click=move |_| voice::speak(text.with_untracked(|t| masked(t)))>
                     <Icon name=IconName::Play />
                 </button>
                 {fork}
                 <Stamp time=received fresh />
             </div>
-            {move || took.get().map(|ms| view! { <span class="worked">{format!("Worked for {}", duration(ms))}</span> })}
             </div>
         </div>
     }
@@ -646,7 +966,7 @@ fn CopyButton(#[prop(into)] text: Signal<String>, label: &'static str) -> impl I
         });
     };
     view! {
-        <button class="icon" class:copied=move || copied.get() title=label aria-label=label on:click=on_click>
+        <button class="icon" data-ui="chat.copy" class:copied=move || copied.get() title=label aria-label=label on:click=on_click>
             {move || if copied.get() {
                 view! { <Icon name=IconName::Check /> }.into_any()
             } else {
@@ -723,20 +1043,26 @@ fn head_of(block: Memo<Option<Block>>, source: Source) -> Memo<Heading> {
     })
 }
 
-/// A turn's way to its answer: one line that says its latest step,
-/// and under it every step, thought and remark. The fold is drawn once: steps come and
-/// change under it, and the reader's open or closed stays.
-#[component]
-fn TurnView(block: Memo<Option<Block>>, source: Source) -> impl IntoView {
-    let steps = Memo::new(move |_| match block.get() {
+/// The steps of a turn's fold, as they are now.
+fn steps_of(block: Memo<Option<Block>>) -> Memo<Vec<(u64, Part)>> {
+    Memo::new(move |_| match block.get() {
         Some(Block::Turn { steps, .. }) => steps,
         _ => Vec::new(),
-    });
-    let head = head_of(block, source);
-    let title = Memo::new(move |_| head.with(|h| h.title.clone()));
-    let drawn = StoredValue::new(false);
-    // A folded turn still shows what its steps changed in files and skills, as the
-    // desktop does.
+    })
+}
+
+/// How long a finished turn worked, as its fold says it.
+fn took_of(block: Memo<Option<Block>>) -> Memo<Option<String>> {
+    Memo::new(move |_| match block.get() {
+        Some(Block::Turn { took: Some(ms), .. }) => Some(format!("Worked for {}", duration(ms))),
+        _ => None,
+    })
+}
+
+/// A folded turn still shows what its steps changed in files and skills, as the desktop
+/// does.
+#[component]
+fn TurnChanges(steps: Memo<Vec<(u64, Part)>>, source: Source) -> impl IntoView {
     let calls = move || {
         steps.with(|steps| {
             source.with(|c| {
@@ -751,7 +1077,26 @@ fn TurnView(block: Memo<Option<Block>>, source: Source) -> impl IntoView {
         })
     };
     view! {
-        <details class="steps">
+        <For each=calls key=|call_id| call_id.clone() let:call_id>
+            <FileChanges call_id=call_id.clone() source />
+            <SkillChanges call_id source />
+        </For>
+    }
+}
+
+/// A turn's way while it goes on, or of a turn that ended on its steps: one line that
+/// says its latest step, and under it every step, thought and remark; once the turn is
+/// over, how long it worked, as plain text after it. The fold is drawn once: steps come
+/// and change under it, and the reader's open or closed stays.
+#[component]
+fn TurnView(block: Memo<Option<Block>>, source: Source, opener: u64) -> impl IntoView {
+    let steps = steps_of(block);
+    let head = head_of(block, source);
+    let title = Memo::new(move |_| head.with(|h| h.title.clone()));
+    let took = took_of(block);
+    let drawn = StoredValue::new(false);
+    view! {
+        <details class="steps" data-turn=opener>
             <summary>
                 {move || head.with(|h| h.running).then(|| view! { <span class="act-slot" aria-hidden="true"><span class="act-live"></span></span> })}
                 {move || {
@@ -772,11 +1117,143 @@ fn TurnView(block: Memo<Option<Block>>, source: Source) -> impl IntoView {
                 <StepView id=step.0 part=step.1 source />
             </For>
         </details>
-        <For each=calls key=|call_id| call_id.clone() let:call_id>
-            <FileChanges call_id=call_id.clone() source />
-            <SkillChanges call_id source />
-        </For>
+        {move || took.get().map(|words| view! { <p class="worked">{words}</p> })}
+        <TurnChanges steps source />
     }
+}
+
+/// The way of a turn that ended on its answer: one quiet line above the answer, "Worked
+/// for …", that unfolds all the agent did and said on its way, in order.
+#[component]
+fn WorkedView(
+    block: Memo<Option<Block>>,
+    source: Source,
+    opener: u64,
+    folding: StoredValue<Option<Folding>, LocalStorage>,
+) -> impl IntoView {
+    let steps = steps_of(block);
+    let took = took_of(block);
+    let runs = Memo::new(move |_| steps.with(|steps| source.with(|c| runs(c, steps))));
+    let line = NodeRef::<html::Details>::new();
+    let away = NodeRef::<html::Div>::new();
+    // Just folded at the end of the list: the way's copies stand under the line, kept to
+    // the bottom, and their room closes as they fade; the line comes in at the end.
+    Effect::new(move |_| {
+        let (Some(line), Some(away)) = (line.get(), away.get()) else {
+            return;
+        };
+        let Some(folding) = folding
+            .try_update_value(|folding| folding.take_if(|folding| folding.opener == opener))
+            .flatten()
+        else {
+            return;
+        };
+        let line: &web_sys::Element = line.unchecked_ref();
+        let away: &web_sys::HtmlElement = away.unchecked_ref();
+        let Some(answer) = line
+            .parent_element()
+            .and_then(|list| answer_of(&list, folding.answer))
+        else {
+            return;
+        };
+        let rest = answer.get_bounding_client_rect().top() - line.get_bounding_client_rect().top();
+        let Ok(copies) = web_sys::window()
+            .and_then(|window| window.document())
+            .ok_or(())
+            .and_then(|document| document.create_element("div").map_err(|_| ()))
+        else {
+            return;
+        };
+        for node in &folding.nodes {
+            let _ = copies.append_child(node);
+        }
+        let _ = away.append_child(&copies);
+        let _ = away
+            .style()
+            .set_property("--from", &format!("{}px", (folding.from - rest).max(0.)));
+        let _ = away.class_list().add_1("going");
+        let _ = line.class_list().add_1("coming");
+    });
+    let done = move |_| {
+        if let Some(away) = away.get_untracked() {
+            let away: &web_sys::Element = away.unchecked_ref();
+            away.set_inner_html("");
+            let _ = away.class_list().remove_1("going");
+        }
+        if let Some(line) = line.get_untracked() {
+            let line: &web_sys::Element = line.unchecked_ref();
+            let _ = line.class_list().remove_1("coming");
+        }
+    };
+    view! {
+        <details class="worked-fold" node_ref=line>
+            <summary data-ui="chat.fold_turn">
+                <span>{move || took.get().unwrap_or_else(|| "Worked".to_owned())}</span>
+                <Icon name=IconName::ChevronRight />
+            </summary>
+            <div class="worked-history">
+                <For each=move || runs.get() key=|run| run.clone() let:run>
+                    {match run {
+                        Run::Said(id) => view! {
+                            <div class="worked-said"><StepView id part=Part::Said source /></div>
+                        }.into_any(),
+                        Run::Steps(steps, count) => view! {
+                            <div class="worked-steps">
+                                {(count > 0).then(|| view! {
+                                    <div class="worked-steps-count">
+                                        {if count == 1 { "1 step".to_owned() } else { format!("{count} steps") }}
+                                    </div>
+                                })}
+                                {steps.into_iter().map(|(id, part)| view! { <StepView id part source /> }).collect_view()}
+                            </div>
+                        }.into_any(),
+                    }}
+                </For>
+            </div>
+        </details>
+        <div class="fold-away" aria-hidden="true" node_ref=away on:animationend=done></div>
+        <TurnChanges steps source />
+    }
+}
+
+/// A part of a finished turn's way: words the agent said on it, or a run of steps and
+/// thoughts between two of them, with how many of those are steps.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Run {
+    Said(u64),
+    Steps(Vec<(u64, Part)>, usize),
+}
+
+/// The turn's way cut where the agent said something: its words stand apart from the
+/// steps around them. A message's thinking stays with the steps before its words.
+fn runs(chat: &ChatLog, steps: &[(u64, Part)]) -> Vec<Run> {
+    let mut runs = Vec::new();
+    let mut run: Vec<(u64, Part)> = Vec::new();
+    let mut count = 0;
+    let flush = |runs: &mut Vec<Run>, run: &mut Vec<(u64, Part)>, count: &mut usize| {
+        if !run.is_empty() {
+            runs.push(Run::Steps(std::mem::take(run), std::mem::take(count)));
+        }
+    };
+    for &(id, part) in steps {
+        match chat.index_of(id).map(|at| &chat.items[at]) {
+            Some(Item::Assistant { text, reasoning })
+                if part == Part::Whole && !text.trim().is_empty() =>
+            {
+                if !reasoning.trim().is_empty() {
+                    run.push((id, Part::Thought));
+                }
+                flush(&mut runs, &mut run, &mut count);
+                runs.push(Run::Said(id));
+            }
+            item => {
+                count += usize::from(matches!(item, Some(Item::Tool(_))));
+                run.push((id, part));
+            }
+        }
+    }
+    flush(&mut runs, &mut run, &mut count);
+    runs
 }
 
 #[component]
@@ -801,7 +1278,7 @@ fn StepView(id: u64, part: Part, source: Source) -> impl IntoView {
             let growing = writing(source, id);
             view! {
                 <div class="step-said">
-                    <Show when=move || !reasoning.with(|r| r.trim().is_empty())>
+                    <Show when=move || part != Part::Said && !reasoning.with(|r| r.trim().is_empty())>
                         <details class="reasoning"><summary>"Thinking"</summary><Markdown text=reasoning growing /></details>
                     </Show>
                     <Show when=move || said && !text.with(|t| t.trim().is_empty())>
@@ -829,7 +1306,7 @@ fn StepView(id: u64, part: Part, source: Source) -> impl IntoView {
                 }.into_any(),
                 Item::Image { card, .. } => view! { <ImageCard card /> }.into_any(),
                 Item::Audio(card) => view! { <AudioCard card /> }.into_any(),
-                Item::Notice(text) | Item::Summary(text) => {
+                Item::Summary(text) => {
                     view! { <div class="step-said muted"><KeyedText text /></div> }.into_any()
                 }
                 _ => ().into_any(),
@@ -845,9 +1322,14 @@ fn StepView(id: u64, part: Part, source: Source) -> impl IntoView {
 fn summary_line(tools: &[&Tool]) -> String {
     let mut counts: Vec<(String, usize)> = Vec::new();
     for tool in tools {
-        match counts.iter_mut().find(|(name, _)| *name == tool.name) {
+        // An MCP server's tool by its server and its own name.
+        let name = match dusk_protocol::tools::mcp_call(&tool.name) {
+            Some((server, name)) => format!("{server} \u{00B7} {name}"),
+            None => tool.name.clone(),
+        };
+        match counts.iter_mut().find(|(seen, _)| *seen == name) {
             Some((_, n)) => *n += 1,
-            None => counts.push((tool.name.clone(), 1)),
+            None => counts.push((name, 1)),
         }
     }
     counts
@@ -893,7 +1375,22 @@ fn ToolStep(tool: Memo<Option<Tool>>) -> impl IntoView {
     };
     // The model's own words for the call title the step when it gave them; the phrase
     // stays on hover, and the command or path beside it either way.
-    let phrase = field(|t| dusk_protocol::tools::phrase(&t.name, &t.call_id).to_owned());
+    // An MCP server's tool: its server in a tag, then the tool's own name, which says more
+    // than a phrase could, in the place of `server__tool`.
+    let server = field(|t| {
+        dusk_protocol::tools::mcp_call(&t.name)
+            .map(|(server, _)| server.to_owned())
+            .unwrap_or_default()
+    });
+    let name = field(|t| {
+        dusk_protocol::tools::mcp_call(&t.name)
+            .map_or(t.name.as_str(), |(_, name)| name)
+            .to_owned()
+    });
+    let phrase = field(|t| match dusk_protocol::tools::mcp_call(&t.name) {
+        Some((_, name)) => name.to_owned(),
+        None => dusk_protocol::tools::phrase(&t.name, &t.call_id).to_owned(),
+    });
     let described = move || tool.with(|t| t.as_ref().and_then(|t| t.description.clone()));
     let title = move || described().map(|d| masked(&d)).unwrap_or_else(&phrase);
     let output = field(|t| t.output.clone());
@@ -921,6 +1418,9 @@ fn ToolStep(tool: Memo<Option<Tool>>) -> impl IntoView {
     view! {
         <details class=state_class>
             <summary>
+                <Show when=move || !server().is_empty()>
+                    <span class="state-chip mcp-server" title=move || format!("MCP server {}", server())>{server}</span>
+                </Show>
                 <span class=name_class title=move || described().is_some().then(phrase)>{title}</span>
                 <span class="muted">{field(|t| masked(&t.detail))}</span>
                 <Show when=move || state.get() == Some(ToolState::Failed)>
@@ -928,7 +1428,7 @@ fn ToolStep(tool: Memo<Option<Tool>>) -> impl IntoView {
                 </Show>
                 <span class="tool-mark" aria-hidden="true">{mark}</span>
             </summary>
-            <div class="muted mono">{field(|t| t.name.clone())}</div>
+            <div class="muted mono">{name}</div>
             <pre class="tool-args"><KeyedText text=Signal::derive(field(|t| t.arguments.clone())) /></pre>
             <Show when=move || !output().is_empty()>
                 <Fold text=Signal::derive(output)><pre class="tool-out"><KeyedText text=Signal::derive(output) /></pre></Fold>
@@ -1001,7 +1501,7 @@ fn ErrorRow(id: u64, text: String, source: Source, thread: Option<String>) -> im
             <Icon name=IconName::TriangleAlert />
             <span class="error-text"><KeyedText text /></span>
             {move || thread.get_value().and(last_sent()).map(|again| view! {
-                <button class="ghost quiet" title="Send your last message once more" on:click=move |_| {
+                <button class="ghost quiet" data-ui="chat.send_again" title="Send your last message once more" on:click=move |_| {
                     crate::state::state().send(thread.get_value(), again.clone(), false, Vec::new());
                 }>"Send again"</button>
             })}
@@ -1035,7 +1535,7 @@ mod tests {
     }
 
     fn said(chat: &ChatLog, block: &Block) -> Option<String> {
-        let Block::One(id, _) = block else {
+        let (Block::One(id, _) | Block::Final(id, _, _)) = block else {
             return None;
         };
         match &chat.items[chat.index_of(*id)?] {
@@ -1061,16 +1561,10 @@ mod tests {
         chat.apply(ThreadEvent::Model(ModelEvent::Text("done".into())), 0);
         let blocks = blocks(&chat);
         assert_eq!(blocks.len(), 3);
-        // The fold stands before the answer, which says how long the turn worked.
-        assert!(matches!(
-            &blocks[1],
-            Block::Turn {
-                answer: Some(_),
-                ..
-            }
-        ));
+        // The fold stands before the answer: the turn ended on it.
+        assert!(matches!(&blocks[1], Block::Turn { settled: true, .. }));
         assert_eq!(said(&chat, &blocks[2]).as_deref(), Some("done"));
-        assert!(matches!(blocks[2], Block::One(_, Part::Said)));
+        assert!(matches!(blocks[2], Block::Final(_, Part::Said, _)));
         assert_ne!(blocks[1].key(), blocks[2].key());
     }
 
@@ -1221,8 +1715,8 @@ mod tests {
         assert_eq!(blocks(&chat), before);
     }
 
-    /// A fold keeps its name from the turn's start to its end, though what it holds
-    /// changes: a remark before the first step joins it only once the turn is over.
+    /// A fold keeps its name from the turn's start to an end on its steps, though what
+    /// it holds changes; a turn that ends on its answer folds anew, closed.
     #[test]
     fn a_fold_keeps_its_name_as_its_turn_ends() {
         let call = ToolCall {
@@ -1236,19 +1730,213 @@ mod tests {
                 .find(|block| matches!(block, Block::Turn { .. }))
                 .map(Block::key)
         };
+        let turn = |answer: bool| {
+            let mut chat = ChatLog::default();
+            chat.add_user("go".into(), Some(1), 0);
+            chat.apply(ThreadEvent::TurnStarted(running_turn()), 0);
+            chat.apply(
+                ThreadEvent::Model(ModelEvent::Text("Let me look.".into())),
+                0,
+            );
+            chat.apply(ThreadEvent::ToolStarted(call.clone()), 0);
+            let running = fold(&chat);
+            assert!(running.is_some());
+            if answer {
+                chat.apply(ThreadEvent::Model(ModelEvent::Text("Found it.".into())), 0);
+            }
+            chat.apply(ThreadEvent::TurnFinished(running_turn()), 0);
+            (running, fold(&chat))
+        };
+        let (running, ended) = turn(false);
+        assert_eq!(ended, running);
+        let (running, answered) = turn(true);
+        assert_eq!(answered.map(|(kind, _)| kind), Some(Kind::Worked));
+        assert_eq!(answered.map(|(_, id)| id), running.map(|(_, id)| id));
+    }
+
+    #[test]
+    fn what_a_turn_said_on_its_way_stands_apart_from_its_steps() {
+        let call = |id: &str| ToolCall {
+            id: id.into(),
+            name: "bash".into(),
+            arguments: serde_json::json!({ "command": "ls" }),
+        };
         let mut chat = ChatLog::default();
         chat.add_user("go".into(), Some(1), 0);
         chat.apply(ThreadEvent::TurnStarted(running_turn()), 0);
+        chat.apply(ThreadEvent::ToolStarted(call("a")), 0);
+        chat.apply(ThreadEvent::Model(ModelEvent::Reasoning("hm".into())), 0);
         chat.apply(
-            ThreadEvent::Model(ModelEvent::Text("Let me look.".into())),
+            ThreadEvent::Model(ModelEvent::Text("Now the tests.".into())),
             0,
         );
-        chat.apply(ThreadEvent::ToolStarted(call), 0);
-        let running = fold(&chat);
-        assert!(running.is_some());
-        chat.apply(ThreadEvent::Model(ModelEvent::Text("Found it.".into())), 0);
+        chat.apply(ThreadEvent::ToolStarted(call("b")), 0);
+        chat.apply(ThreadEvent::Model(ModelEvent::Text("Done.".into())), 0);
         chat.apply(ThreadEvent::TurnFinished(running_turn()), 0);
-        assert_eq!(fold(&chat), running);
+        let Some(Block::Turn { steps, .. }) = blocks(&chat)
+            .into_iter()
+            .find(|block| matches!(block, Block::Turn { .. }))
+        else {
+            panic!("the turn folds");
+        };
+        let said = chat.id(2);
+        assert_eq!(
+            runs(&chat, &steps),
+            vec![
+                Run::Steps(vec![(chat.id(1), Part::Whole), (said, Part::Thought)], 1),
+                Run::Said(said),
+                Run::Steps(vec![(chat.id(3), Part::Whole)], 1),
+            ]
+        );
+    }
+
+    fn picture(id: &str, call_id: Option<&str>) -> Item {
+        Item::Image {
+            card: Card {
+                id: id.into(),
+                ..Card::default()
+            },
+            call_id: call_id.map(str::to_owned),
+            aside: false,
+        }
+    }
+
+    /// A turn of remarks, steps and pictures shown with a tool, read back finished.
+    fn finished_turn() -> ChatLog {
+        let call = ToolCall {
+            id: "show".into(),
+            name: "display_image".into(),
+            arguments: serde_json::json!({ "path": "a.png" }),
+        };
+        let mut chat = ChatLog::default();
+        chat.add_user("go".into(), Some(1), 1_000);
+        chat.push(
+            Item::Assistant {
+                text: "Let me look.".into(),
+                reasoning: "hm".into(),
+            },
+            2_000,
+        );
+        chat.push(Item::Tool(Tool::new(&call, ToolState::Done)), 3_000);
+        chat.push(picture("photo", Some("show")), 3_000);
+        chat.push(Item::Notice("Model changed".into()), 4_000);
+        chat.push(picture("photo", Some("show")), 4_000);
+        chat.push(picture("pasted", None), 4_000);
+        chat.push(
+            Item::Assistant {
+                text: "Here it is.".into(),
+                reasoning: String::new(),
+            },
+            28_000,
+        );
+        chat
+    }
+
+    /// A turn that ended on its answer draws what it showed, then one line that holds
+    /// all it did and said on its way, in order, then the answer with the pictures its
+    /// tools showed, once each.
+    #[test]
+    fn a_turn_that_ends_on_its_answer_folds_its_way_above_it() {
+        let chat = finished_turn();
+        let blocks = blocks(&chat);
+        let id = |index: usize| chat.id(index);
+        assert_eq!(
+            blocks,
+            [
+                Block::One(id(0), Part::Whole),
+                Block::One(id(4), Part::Whole),
+                Block::Turn {
+                    opener: id(0),
+                    steps: vec![
+                        (id(1), Part::Whole),
+                        (id(2), Part::Whole),
+                        (id(6), Part::Whole),
+                    ],
+                    took: Some(27_000),
+                    settled: true,
+                },
+                Block::Final(id(7), Part::Whole, vec![id(3)]),
+            ]
+        );
+    }
+
+    /// A way folds in motion at the end of the list, at once out of sight or with motion
+    /// stilled, and not while the reader reads it; held, it is drawn as it ran.
+    #[test]
+    fn a_way_folds_as_the_reader_stands() {
+        assert_eq!(fold_way(true, true, false, false), Way::Animate);
+        assert_eq!(fold_way(false, true, false, false), Way::Hold);
+        assert_eq!(fold_way(false, false, false, false), Way::Instant);
+        assert_eq!(fold_way(true, false, false, false), Way::Instant);
+        assert_eq!(fold_way(true, true, true, false), Way::Instant);
+        assert_eq!(fold_way(true, true, false, true), Way::Instant);
+        let chat = finished_turn();
+        let held = blocks_holding(&chat, Some(chat.id(0)));
+        assert!(
+            !held
+                .iter()
+                .any(|block| matches!(block, Block::Turn { settled: true, .. }))
+        );
+        let (opener, answer, gone) = new_fold(&held, &blocks(&chat)).unwrap();
+        assert_eq!((opener, answer), (chat.id(0), chat.id(7)));
+        assert!(!gone.is_empty() && !gone.contains(&(Kind::Item, chat.id(7))));
+        assert!(new_fold(&blocks(&chat), &blocks(&chat)).is_none());
+    }
+
+    /// While the turn goes on, its pictures and remarks stay where they came.
+    #[test]
+    fn a_running_turn_keeps_its_pictures_where_they_came() {
+        let mut chat = finished_turn();
+        chat.apply(ThreadEvent::TurnRunning(running_turn()), 30_000);
+        let blocks = blocks(&chat);
+        assert!(
+            !blocks
+                .iter()
+                .any(|block| matches!(block, Block::Final(..) | Block::Turn { settled: true, .. }))
+        );
+        for index in [1, 3, 5, 6, 7] {
+            assert!(
+                blocks.contains(&Block::One(chat.id(index), Part::Whole)),
+                "{index}"
+            );
+        }
+    }
+
+    /// A turn that ends on its steps keeps its fold and says how long it worked after it;
+    /// a turn with nothing before its answer has no line.
+    #[test]
+    fn a_turn_without_a_final_answer_keeps_its_fold() {
+        let call = ToolCall {
+            id: "call".into(),
+            name: "bash".into(),
+            arguments: serde_json::json!({ "command": "ls" }),
+        };
+        let mut chat = ChatLog::default();
+        chat.add_user("go".into(), Some(1), 1_000);
+        chat.push(Item::Tool(Tool::new(&call, ToolState::Failed)), 5_000);
+        chat.add_user("hi".into(), Some(2), 6_000);
+        chat.push(
+            Item::Assistant {
+                text: "Hello.".into(),
+                reasoning: String::new(),
+            },
+            7_000,
+        );
+        let blocks = blocks(&chat);
+        assert_eq!(
+            blocks,
+            [
+                Block::One(chat.id(0), Part::Whole),
+                Block::Turn {
+                    opener: chat.id(0),
+                    steps: vec![(chat.id(1), Part::Whole)],
+                    took: Some(4_000),
+                    settled: false,
+                },
+                Block::One(chat.id(2), Part::Whole),
+                Block::Final(chat.id(3), Part::Whole, Vec::new()),
+            ]
+        );
     }
 }
 
@@ -1308,7 +1996,7 @@ fn RunCardView(id: u64, source: Source) -> impl IntoView {
         // The row takes the chat's lane, so the card stands at its start at any width.
         Some(view! {
             <div class="run-row">
-                <button class="run-card" title=masked(&card.title)
+                <button class="run-card" data-ui="chat.open_run" title=masked(&card.title)
                     on:click=move |_| state().show_inspector(tab)>
                     <span class="run-card-head">
                         <span class="run-card-title">{masked(&card.title)}</span>
@@ -1356,10 +2044,10 @@ fn ProposalCard(
             let (start_thread, start_id) = (thread.clone(), id.clone());
             view! {
                 <div class="proposal-actions">
-                    <button class="primary" on:click=move |_| {
+                    <button class="primary" data-ui="chat.start_proposal" on:click=move |_| {
                         state().start_proposal(start_thread.clone(), start_id.clone())
                     }>"Start session"</button>
-                    <button class="ghost" on:click=move |_| {
+                    <button class="ghost" data-ui="chat.dismiss_proposal" on:click=move |_| {
                         state().dismiss_proposal(thread.clone(), id.clone())
                     }>"Dismiss"</button>
                 </div>
@@ -1370,7 +2058,7 @@ fn ProposalCard(
             view! { <p class="proposal-state">"Waiting for the user"</p> }.into_any()
         }
         (ProposalState::Started { thread_id }, _) => view! {
-            <button class="ghost proposal-state" on:click=move |_| {
+            <button class="ghost proposal-state" data-ui="chat.open_proposal" on:click=move |_| {
                 state().show(View::Chat(Some(thread_id.clone())))
             }>"Started \u{2192} open the session"</button>
         }

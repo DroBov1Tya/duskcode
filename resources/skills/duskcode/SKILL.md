@@ -59,7 +59,8 @@ Tools: `read_file`, `edit_file`, `write_file`, `search_files`, `changes`, `proje
 `recall`, `run_command`, `jobs`, `read_history`, `tasks`, `load_skill`, `ask_agent`, and
 MCP tools as `<server>__<tool>`. Give an agent only the tools its work needs. A list
 leaves out MCP tools it does not name. Files change through `edit_file`, `write_file`
-and `run_command`: an agent without them can read but not write.
+and `run_command`: an agent without them can read but not write. A file tool the list
+names is on even though the file tools are off by default, unless the user switched it off.
 
 ## MCP server
 

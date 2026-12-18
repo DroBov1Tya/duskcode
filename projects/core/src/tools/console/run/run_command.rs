@@ -27,6 +27,7 @@ use crate::tools::{
     scope::{Place, ToolScope},
     tool::{Tool, ToolContext, ToolKind},
 };
+use dusk_protocol::tools::EDIT_FILE;
 
 use super::super::shape::Shaped;
 use super::process::{CommandEnv, Running, exit_line, report};
@@ -37,6 +38,17 @@ const DEFAULT_TIMEOUT_SECONDS: u64 = 120;
 const MAX_TIMEOUT_SECONDS: u64 = 600;
 /// Added while old results are sent as stubs, so a model reads one back instead of
 /// running the command again.
+/// How the shell is told to handle files: with the edit tools while they are on, else
+/// by commands alone, as the shell-first default has it.
+fn files_sentence(config: &crate::config::Config) -> &'static str {
+    if config.mode_tool_enabled(config.mode(), EDIT_FILE, ToolKind::Files) {
+        return "Change files with edit_file and write_file when you have them, not with sed \
+                or a heredoc; move and delete files here.";
+    }
+    "Read, search and change files here too: `sed -n` or `cat` to read, `rg` to search, \
+     `sed -i`, a heredoc or a short script to write; move and delete files here."
+}
+
 const STUB_SENTENCE: &str = " A result shown as `[result N put away ...]` is stored; get it \
     with read_history, run again only if something changed.";
 
@@ -242,9 +254,8 @@ fn inside(scope: &ToolScope, dir: &Path) -> bool {
 struct RunCommandArguments {
     /// Shell command line.
     command: String,
-    /// What this command does, in 5-10 words, present tense, such as "Run the protocol
-    /// tests" or "Find where sessions are created". Always give it: the person watching
-    /// reads it while the command runs.
+    /// Always give it; the user reads it while the command runs: what it does in 5-10
+    /// words, present tense, such as "Run the protocol tests".
     description: Option<String>,
     /// With background=true, required: what the job does in 2-6 words, such as "Run the
     /// test suite". The user's list of jobs shows it.
@@ -295,17 +306,17 @@ impl Tool for RunCommand {
              carries over to the next, so `cd` once, not in every command. Stdin is empty. \
              Returns the exit code, stdout and stderr; a long stream keeps its first 8 KiB \
              and last 24 KiB. A non-zero exit code is a failed result. Put temporary and \
-             downloaded files in {}. Change files with edit_file and write_file when you \
-             have them, not with sed or a heredoc; move and delete files here. Do more \
+             downloaded files in {}. {} Do more \
              per call: join commands with `&&` or `;`, and keep output small with `head`, \
              `tail` or `grep`; never dump whole logs or files. Never wait with `sleep`. \
              The project may hold environment variables the user set, such as API tokens: \
              `env` lists them with the values masked; use them as `$NAME` and never print \
              or copy a value.",
             scope.cwd().display(),
-            scope.workspace().display()
+            scope.workspace().display(),
+            files_sentence(&context.config)
         ) + if self.jobs.is_some() {
-            " Set background=true with a name (2-6 words saying what it does, such as \"Run the test suite\") to start a long command and continue immediately. Returns job_id after spawn; the result joins this agent automatically at a safe boundary, even after this turn ends. Jobs survive turn cancellation; use jobs(action=cancel) to stop one. At most 8 jobs per thread and 64 per runtime; commands are limited to 16 KiB. Incomplete jobs are never restarted after application restart."
+            " Set background=true with a `name` to start a long command and go on at once: it returns a job_id, and the result comes to you on its own, even after this turn ends; stop it with jobs(action=cancel). At most 8 jobs per thread and 64 per runtime; commands are limited to 16 KiB."
         } else {
             ""
         } + if context.config.limits().sends_stubs() {
@@ -342,7 +353,9 @@ impl Tool for RunCommand {
     ) -> BoxFuture<'a, crate::tools::ToolResult> {
         Box::pin(async move {
             let (arguments, timeout) = parse(arguments)?;
-            context.approve_command(&arguments.command).await?;
+            context
+                .approve_command(&arguments.command, &self.start_dir(&context.scope))
+                .await?;
             platform::login_path::load().await;
             if arguments.background {
                 let name = arguments.name.as_deref().unwrap_or_default();
@@ -550,20 +563,11 @@ mod tests {
             &scope,
             "limits:\n  stub_results: false\n",
         ));
-        let before = format!(
-            "Run a command with sh -c. The first starts in {}; the folder a command ends in \
-             carries over to the next, so `cd` once, not in every command. Stdin is empty. \
-             Returns the exit code, stdout and stderr; a long stream keeps its first 8 KiB \
-             and last 24 KiB. A non-zero exit code is a failed result. Put temporary and \
-             downloaded files in {}. Change files with edit_file and write_file when you \
-             have them, not with sed or a heredoc; move and delete files here. Do more \
-             per call: join commands with `&&` or `;`, and keep output small with `head`, \
-             `tail` or `grep`; never dump whole logs or files. Never wait with `sleep`. \
-             The project may hold environment variables the user set, such as API tokens: \
-             `env` lists them with the values masked; use them as `$NAME` and never print \
-             or copy a value.",
-            scope.cwd().display(),
-            scope.workspace().display()
+        let before = described(
+            &scope,
+            "Read, search and change files here too: `sed -n` or `cat` to read, `rg` to \
+             search, `sed -i`, a heredoc or a short script to write; move and delete files \
+             here.",
         );
         assert_eq!(off, before);
         let on = tool_context_with(&scope, "limits:\n  stub_results: true\n");
@@ -574,6 +578,42 @@ mod tests {
                  read_history, run again only if something changed."
             )
         );
+    }
+
+    /// The shell is the way to files until the user switches the edit tools on.
+    #[test]
+    fn the_description_names_the_edit_tools_only_when_they_are_on() {
+        let scope = scope("shell-description-edit");
+        let tool = RunCommand::default();
+        let edit = tool_context_with(
+            &scope,
+            "limits:\n  stub_results: false\ntools:\n  edit_file: true\n",
+        );
+        assert_eq!(
+            tool.description(&edit),
+            described(
+                &scope,
+                "Change files with edit_file and write_file when you have them, not with sed \
+                 or a heredoc; move and delete files here.",
+            )
+        );
+    }
+
+    fn described(scope: &ToolScope, files: &str) -> String {
+        format!(
+            "Run a command with sh -c. The first starts in {}; the folder a command ends in \
+             carries over to the next, so `cd` once, not in every command. Stdin is empty. \
+             Returns the exit code, stdout and stderr; a long stream keeps its first 8 KiB \
+             and last 24 KiB. A non-zero exit code is a failed result. Put temporary and \
+             downloaded files in {}. {files} Do more \
+             per call: join commands with `&&` or `;`, and keep output small with `head`, \
+             `tail` or `grep`; never dump whole logs or files. Never wait with `sleep`. \
+             The project may hold environment variables the user set, such as API tokens: \
+             `env` lists them with the values masked; use them as `$NAME` and never print \
+             or copy a value.",
+            scope.cwd().display(),
+            scope.workspace().display()
+        )
     }
 
     fn scope(name: &str) -> ToolScope {

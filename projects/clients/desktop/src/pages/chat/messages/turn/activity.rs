@@ -2,6 +2,7 @@
 //! agent reports, background results.
 
 use crate::ui::press::Press;
+use crate::ui::{OwnsPress, Reported};
 use dusk_protocol::thread::ToolState;
 use gpui_kit::{
     component::{ActiveTheme, Colorize, IconName},
@@ -9,9 +10,12 @@ use gpui_kit::{
     *,
 };
 
-use super::super::{ACTIVITY, Texts, step::step};
+use super::super::{ACTIVITY, TURN, Texts, step::step};
 use crate::{
-    pages::chat::{keys, links, transcript::Item},
+    pages::chat::{
+        keys, links,
+        transcript::{Item, Transcript},
+    },
     ui::{
         Type, sticky,
         widgets::{self, Focusable},
@@ -19,6 +23,9 @@ use crate::{
     workspace::Workspace,
 };
 
+/// A group of the turn's steps and thoughts, folded into its heading; or, with `answer`,
+/// a finished turn's whole way to its final answer (that item), folded into the line that
+/// says how long it worked, its words in order among its steps.
 #[allow(clippy::too_many_arguments)]
 pub fn turn_activity(
     ws: &Workspace,
@@ -28,14 +35,17 @@ pub fn turn_activity(
     span: Option<crate::pages::chat::timing::Span>,
     spend: Option<(String, bool)>,
     live: bool,
-    worked_under: bool,
+    answer: Option<usize>,
     cx: &mut Context<Workspace>,
 ) -> Div {
-    let open = ws.unfolded.contains(&(shown.to_owned(), start | ACTIVITY));
+    let key = start | if answer.is_some() { TURN } else { ACTIVITY };
+    let open = ws.unfolded.contains(&(shown.to_owned(), key));
+    // A turn's way folding or opening in motion is drawn open, its way at this opacity.
+    let fading = answer.and_then(|_| ws.fold_detail(shown, key));
     let ended = matches!(span, Some((_, Some(_))));
     let working = ws.chats.get(shown).filter(|chat| chat.working && !ended);
     // The group the turn works in now, when it is the last row, is the working row: one
-    // line of the kind's mark and its fixed words, the clock and the step, on the row
+    // line of the kind's mark and its words, the clock and the step, on the row
     // that unfolds the group's steps. Folded, that line is all it shows, so nothing
     // under it is laid out anew with every step.
     let live = working.filter(|_| live).and_then(|chat| {
@@ -49,65 +59,44 @@ pub fn turn_activity(
         _ => None,
     });
     // A group says its latest step, finished or not, and the row unfolds the rest; a turn
-    // under way says what it does now on the live line. Never the model's own words for
-    // a step: those are on the step's row, inside.
+    // under way says what it does now on the live line: its step's description, else
+    // the kind's words.
     let title = match &live {
-        Some((_, status)) => status.work.label.clone(),
+        Some((_, status)) => status.work.said().to_owned(),
         None => heading_phrase(latest).to_owned(),
     };
     let id = shown.to_owned();
     let foot_id = id.clone();
-    let foot_title = title.clone();
     let header = disclosure(
         SharedString::from(format!("activity-{shown}-{start}")),
         open,
         cx,
-    )
-    .flex_1()
-    .aria_label(format!("Turn activity, {title}"))
-    .child(disclosure_icon(open, step_muted(cx)));
-    let header = match &live {
-        Some((chat, status)) => header
-            .child(crate::pages::chat::activity::mark_swapping(
-                super::working_row::PLACE,
-                &status.work,
-                &chat.swaps,
-                cx,
-            ))
-            .child(super::working_row::line(status, chat, cx).text_color(cx.theme().foreground)),
-        None => header.child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_color(cx.theme().foreground)
-                // The phrase of a turn under way changes with its steps: one takes the
-                // other's place in a short swap, as the working row's words do.
-                .child(match working {
-                    Some(chat) => crate::pages::chat::activity::phrase_swapping(
-                        SharedString::from(format!("heading-{start}")),
-                        title.into(),
-                        &chat.swaps,
-                        cx,
-                    )
-                    .into_any_element(),
-                    None => title.into_any_element(),
-                }),
+    );
+    let (header, foot_title) = match (answer, span) {
+        // Above a finished turn's answer: how long it worked, then the chevron.
+        (Some(_), Some((began, Some(ended)))) => (
+            // As wide as its words, which stand in line with the answer's.
+            header
+                .self_start()
+                .ml(px(-8.))
+                .aria_label("How the turn worked")
+                .child(worked(began, ended, spend.clone(), cx))
+                .child(disclosure_icon(open, step_muted(cx))),
+            "How the turn worked".to_owned(),
         ),
-    }
-    // An earlier group of the turn whose step still runs carries the step's live mark.
-    .children(
-        (live.is_none()
-            && working.is_some()
-            && items
-                .iter()
-                .any(|item| matches!(item, Item::Tool(tool) if tool.state == ToolState::Running)))
-        .then(|| crate::pages::chat::activity::live_mark(cx)),
-    )
-    .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&id, start | ACTIVITY, cx)));
+        _ => (
+            group_heading(header, open, &live, working, (start, &title, items), cx),
+            title,
+        ),
+    };
+    let header = header.on_press(
+        "chat.fold_turn",
+        cx.listener(move |ws, _, _, cx| ws.fold(&id, key, cx)),
+    );
     let mut block = div().flex().flex_col().gap_1().child(header);
     // A change to a file or a skill stays in sight when the turn is folded; open, its
     // step shows it. While the turn works in this group, they wait for it to end.
-    if !open && live.is_none() {
+    if !open && live.is_none() && fading.is_none() {
         for item in items {
             if let Item::Tool(tool) = item {
                 block = block.children(super::super::file_diff::rows(ws, shown, &tool.call_id, cx));
@@ -120,59 +109,20 @@ pub fn turn_activity(
             }
         }
     }
-    if open {
-        let mut detail = div()
-            .ml_4()
-            .pl_2()
-            .border_l_1()
-            .border_color(cx.theme().border)
-            .flex()
-            .flex_col()
-            .gap_1();
-        for (offset, item) in items.iter().enumerate() {
-            let index = start + offset;
-            detail = match item {
-                Item::Tool(tool) => detail.child(step(ws, shown, index, tool, cx)),
-                Item::Assistant { reasoning, .. } if !reasoning.trim().is_empty() => {
-                    let growing = growing(ws, shown, index);
-                    detail.child(activity_text(
-                        ws,
-                        shown,
-                        index,
-                        ("Thinking", IconName::Asterisk),
-                        reasoning,
-                        |cx| selectable(format!("thought-{shown}-{index}"), reasoning, growing, cx),
-                        cx,
-                    ))
-                }
-                Item::Agent { from, text, .. } => detail.child(agent_report(
-                    ws,
-                    shown,
-                    index,
-                    (from, text),
-                    Some(&ws.texts),
-                    cx,
+    if open || fading.is_some() {
+        let opacity = fading.unwrap_or(1.);
+        block =
+            match answer {
+                // A turn's way comes and goes with its fold's motion (`fold`).
+                Some(answer) => block
+                    .child(worked_history(ws, shown, (start, items), answer, cx).opacity(opacity)),
+                None => block.child(widgets::unfold(
+                    SharedString::from(format!("unfold-{shown}-{start}")),
+                    rail(cx).children(items.iter().enumerate().filter_map(|(offset, item)| {
+                        quiet_item(ws, shown, start + offset, item, cx)
+                    })),
                 )),
-                Item::User {
-                    text,
-                    sequence: None,
-                    ..
-                } => detail.child(activity_text(
-                    ws,
-                    shown,
-                    index,
-                    ("Background task result", IconName::SquareTerminal),
-                    text,
-                    |cx| selectable(format!("background-{shown}-{index}"), text, false, cx),
-                    cx,
-                )),
-                _ => detail,
             };
-        }
-        block = block.child(widgets::unfold(
-            SharedString::from(format!("unfold-{shown}-{start}")),
-            detail,
-        ));
         if items.len() > 3 {
             block = block.child(
                 fold_foot(
@@ -180,20 +130,203 @@ pub fn turn_activity(
                     foot_title,
                     cx,
                 )
-                .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&foot_id, start | ACTIVITY, cx))),
+                .opacity(opacity)
+                .on_press(
+                    "chat.fold_turn",
+                    cx.listener(move |ws, _, _, cx| ws.fold(&foot_id, key, cx)),
+                ),
             );
         }
     }
-    // A finished turn that ends on its steps says how long it worked under them; one that
-    // ends on an answer says it in the answer's row.
-    if let (true, Some((began, Some(ended)))) = (worked_under, span) {
+    // A finished turn that ends on its steps, with no answer after them, says how long it
+    // worked under them, plainly; one with an answer says it on its fold.
+    if let (None, Some((began, Some(ended)))) = (answer, span) {
         block = block.child(div().px_2().child(worked(began, ended, spend, cx)));
     }
     block
 }
 
+/// The rail the folded steps stand on: a thin line at the left, the steps a little in
+/// from it.
+fn rail(cx: &App) -> Div {
+    div()
+        .ml_4()
+        .pl_2()
+        .border_l_1()
+        .border_color(cx.theme().border)
+        .flex()
+        .flex_col()
+        .gap_1()
+}
+
+/// What a finished turn did and said on its way to its answer. What it said reads as the
+/// chat's own text, in line with the answer; each run of steps and thoughts between two of
+/// its words stands apart on a rail of its own, smaller and quieter, under a line that
+/// counts its steps.
+fn worked_history(
+    ws: &Workspace,
+    shown: &str,
+    (start, items): (usize, &[Item]),
+    answer: usize,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    let mut history = div().flex().flex_col().gap_3();
+    let mut run: Vec<Div> = Vec::new();
+    let mut steps = 0;
+    let flush = |history: Div, run: &mut Vec<Div>, steps: &mut usize, cx: &App| {
+        if run.is_empty() {
+            return history;
+        }
+        let count = std::mem::take(steps);
+        let label = (count > 0).then(|| {
+            div()
+                .px_2()
+                .meta()
+                .text_color(cx.theme().muted_foreground)
+                .child(match count {
+                    1 => "1 step".to_owned(),
+                    count => format!("{count} steps"),
+                })
+        });
+        history.child(
+            div()
+                .ml_1()
+                .pl_2()
+                .border_l_1()
+                .border_color(cx.theme().border)
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .children(label)
+                .children(std::mem::take(run)),
+        )
+    };
+    for (offset, item) in items.iter().enumerate() {
+        let index = start + offset;
+        if let Item::Tool(_) = item {
+            steps += 1;
+        }
+        run.extend(quiet_item(ws, shown, index, item, cx));
+        if let Item::Assistant { text, .. } = item
+            && index != answer
+            && !text.trim().is_empty()
+        {
+            history = flush(history, &mut run, &mut steps, cx);
+            let key = SharedString::from(format!("said-{shown}-{index}"));
+            history = history.child(
+                div()
+                    .text_color(cx.theme().foreground)
+                    .child(ws.texts.message(key, index, text, cx)),
+            );
+        }
+    }
+    flush(history, &mut run, &mut steps, cx)
+}
+
+/// An item of a fold drawn as one of its quiet rows: a step, a thought, a subagent's
+/// report, a background task's result. The words the agent said are not among them.
+fn quiet_item(
+    ws: &Workspace,
+    shown: &str,
+    index: usize,
+    item: &Item,
+    cx: &mut Context<Workspace>,
+) -> Option<Div> {
+    match item {
+        Item::Tool(tool) => Some(step(ws, shown, index, tool, cx)),
+        Item::Assistant { reasoning, .. } => (!reasoning.trim().is_empty()).then(|| {
+            let growing = growing(ws, shown, index);
+            activity_text(
+                ws,
+                shown,
+                index,
+                ("Thinking", IconName::Asterisk),
+                reasoning,
+                |cx| selectable(format!("thought-{shown}-{index}"), reasoning, growing, cx),
+                cx,
+            )
+        }),
+        Item::Agent { from, text, .. } => Some(agent_report(
+            ws,
+            shown,
+            index,
+            (from, text),
+            Some(&ws.texts),
+            cx,
+        )),
+        Item::User {
+            text,
+            sequence: None,
+            ..
+        } => Some(activity_text(
+            ws,
+            shown,
+            index,
+            ("Background task result", IconName::SquareTerminal),
+            text,
+            |cx| selectable(format!("background-{shown}-{index}"), text, false, cx),
+            cx,
+        )),
+        _ => None,
+    }
+}
+
+/// A group's heading: the live line of the step the turn works on now, else the phrase of
+/// its latest step, with the live mark when a step of it still runs.
+fn group_heading(
+    header: Stateful<Div>,
+    open: bool,
+    live: &Option<(&Transcript, super::working_row::Status)>,
+    working: Option<&Transcript>,
+    (start, title, items): (usize, &str, &[Item]),
+    cx: &App,
+) -> Stateful<Div> {
+    let header = header
+        .flex_1()
+        .aria_label(format!("Turn activity, {title}"))
+        .child(disclosure_icon(open, step_muted(cx)));
+    match live {
+        Some((chat, status)) => header
+            .child(crate::pages::chat::activity::mark_swapping(
+                super::working_row::PLACE,
+                &status.work,
+                &chat.swaps,
+                cx,
+            ))
+            .children(super::working_row::server_tag(status, cx))
+            .child(super::working_row::line(status, chat, cx).text_color(cx.theme().foreground)),
+        None => header.child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(cx.theme().foreground)
+                // The phrase of a turn under way changes with its steps: one takes the
+                // other's place in a short swap, as the working row's words do.
+                .child(match working {
+                    Some(chat) => crate::pages::chat::activity::phrase_swapping(
+                        SharedString::from(format!("heading-{start}")),
+                        title.to_owned().into(),
+                        &chat.swaps,
+                        cx,
+                    )
+                    .into_any_element(),
+                    None => title.to_owned().into_any_element(),
+                }),
+        ),
+    }
+    // An earlier group of the turn whose step still runs carries the step's live mark.
+    .children(
+        (live.is_none()
+            && working.is_some()
+            && items
+                .iter()
+                .any(|item| matches!(item, Item::Tool(tool) if tool.state == ToolState::Running)))
+        .then(|| crate::pages::chat::activity::live_mark(cx)),
+    )
+}
+
 /// How long a finished turn worked and what it spent, as plain quiet text.
-pub fn worked(began: i64, ended: i64, spend: Option<(String, bool)>, cx: &App) -> Div {
+fn worked(began: i64, ended: i64, spend: Option<(String, bool)>, cx: &App) -> Div {
     let theme = cx.theme();
     div()
         .flex()
@@ -341,14 +474,18 @@ fn text_row(
                         })
                     })
                     .child(disclosure_icon(open, muted))
-                    .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&id, index, cx))),
+                    .on_press(
+                        "chat.fold_text",
+                        cx.listener(move |ws, _, _, cx| ws.fold(&id, index, cx)),
+                    ),
                 ),
         )
         .when(open, |block| {
             // The copy button rides at the top-right of what is in sight of the text, so
             // it is at hand wherever the reading is, not only at the heading.
             let copy = SharedString::from(format!("activity-text-copy-{shown}-{index}"));
-            block.child(
+            block.child(widgets::unfold(
+                SharedString::from(format!("unfold-text-{shown}-{index}")),
                 div()
                     .relative()
                     .ml_4()
@@ -361,10 +498,10 @@ fn text_row(
                     .child(body(cx))
                     .child(sticky::top_right(
                         widgets::copy_shown(copy, text, cx)
-                            .rounded_md()
+                            .rounded(px(crate::ui::radius::S))
                             .bg(cx.theme().background),
                     )),
-            )
+            ))
         })
         .when(open && long, |block| {
             block.child(
@@ -373,7 +510,10 @@ fn text_row(
                     title.to_owned(),
                     cx,
                 )
-                .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&foot_id, index, cx))),
+                .on_press(
+                    "chat.fold_text",
+                    cx.listener(move |ws, _, _, cx| ws.fold(&foot_id, index, cx)),
+                ),
             )
         })
 }
@@ -383,7 +523,7 @@ fn text_row(
 /// the model still writes it.
 pub fn selectable(id: String, text: &str, growing: bool, cx: &App) -> AnyElement {
     let (drawn, eye) = keys::plain(&id, text, growing, cx);
-    let body = gpui_kit::base::SelectableText::new(SharedString::from(id), drawn);
+    let body = crate::ui::plain_text(SharedString::from(id), drawn);
     match eye {
         None => body.into_any_element(),
         Some(eye) => div()
@@ -423,10 +563,11 @@ pub fn disclosure(id: impl Into<ElementId>, open: bool, cx: &App) -> Stateful<Di
         .min_h(px(28.))
         .min_w_0()
         .px_2()
-        .rounded_md()
+        .rounded(px(crate::ui::radius::S))
         .small()
         .text_color(step_muted(cx))
         .cursor_pointer()
+        .owns_press()
         .when(open, |row| row.bg(hover))
         .hover(move |row| row.bg(hover))
         .press(hover, cx)
@@ -463,9 +604,13 @@ pub fn disclosure_icon(open: bool, color: Hsla) -> impl IntoElement {
 
 impl Workspace {
     pub fn fold(&mut self, chat: &str, key: usize, cx: &mut Context<Self>) {
-        let key = (chat.to_owned(), key);
-        if !self.unfolded.remove(&key) {
-            self.unfolded.insert(key);
+        let unfolded = (chat.to_owned(), key);
+        let opening = !self.unfolded.remove(&unfolded);
+        if opening {
+            self.unfolded.insert(unfolded);
+        }
+        if key & TURN != 0 {
+            self.fold_pressed(chat, key, opening, cx);
         }
         self.measure_again = true;
         self.agent_list.measure_again = true;

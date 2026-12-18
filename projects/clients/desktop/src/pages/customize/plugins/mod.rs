@@ -7,6 +7,8 @@ pub mod workshop;
 pub use confirm::{Confirm, render as confirm};
 pub use workshop::{Scope, Workshop};
 
+use crate::ui::Reported;
+use dusk_protocol::plugin::Client;
 use gpui_kit::{
     component::{ActiveTheme, switch::Switch},
     *,
@@ -21,6 +23,7 @@ pub fn installed(ws: &Workspace, query: &str, cx: &mut Context<Workspace>) -> Di
         .status
         .plugins
         .iter()
+        .filter(|plugin| plugin.supports(Client::Gui))
         .filter(|plugin| matches(query, &[&plugin.name, &plugin.description]))
         .cloned()
         .collect();
@@ -58,12 +61,16 @@ pub fn installed(ws: &Workspace, query: &str, cx: &mut Context<Workspace>) -> Di
                 },
                 Switch::new(SharedString::from(format!("plugin-{name}")))
                     .checked(plugin.enabled)
-                    .on_click(
-                        cx.listener(move |ws, on: &bool, _, cx| ws.plugin_enabled(&name, *on, cx)),
-                    ),
+                    .on_click(cx.listener(move |ws, on: &bool, _, cx| {
+                        crate::ui::reported::report("customize.switch_plugin", cx);
+                        ws.plugin_enabled(&name, *on, cx)
+                    })),
                 cx,
             )
-            .on_click(cx.listener(move |ws, _, window, cx| ws.open_plugin(&open, window, cx))),
+            .on_press(
+                "customize.open_plugin",
+                cx.listener(move |ws, _, window, cx| ws.open_plugin(&open, window, cx)),
+            ),
         );
     }
     cards
@@ -89,7 +96,7 @@ impl Workspace {
         );
     }
 
-    fn plugin_enabled(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
+    pub(crate) fn plugin_enabled(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
         let name = name.to_owned();
         self.core.call(
             cx,

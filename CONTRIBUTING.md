@@ -6,10 +6,10 @@ running them.
 ## Build and check
 
 ```sh
-cargo +1.99.1 build --workspace
-cargo +1.99.1 fmt --all
-cargo +1.99.1 clippy --workspace --all-targets   # must be clean
-cargo +1.99.1 test --workspace
+cargo +1.100.0 build --workspace
+cargo +1.100.0 fmt --all
+cargo +1.100.0 clippy --workspace --all-targets   # must be clean
+cargo +1.100.0 test --workspace
 ```
 
 The GUI needs a newer Rust than 1.95, hence the pinned toolchain. Say in the pull request
@@ -18,7 +18,7 @@ what you ran and what it showed, and what you did not check.
 ## Your first change
 
 1. Fork the repository and make a branch named for the topic.
-2. Build and check with the commands above: `cargo +1.99.1 build --workspace`, then
+2. Build and check with the commands above: `cargo +1.100.0 build --workspace`, then
    `fmt`, `clippy` and `test`.
 3. Add `changes/<topic>.md`: the first line is `Added`, `Changed`, `Fixed`, `Removed` or
    `Security`, the rest is the entry. Run `python3 scripts/changelog.py check`.
@@ -27,7 +27,7 @@ what you ran and what it showed, and what you did not check.
    crates the change touches and the crates that depend on them
    (`scripts/affected-crates.py`; a docs-only change builds none, a change to `Cargo.lock`
    or the workflow builds all). The whole workspace is still tested before a release
-   (`cargo +1.99.1 test --workspace`).
+   (`cargo +1.100.0 test --workspace`).
 
 By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
@@ -41,7 +41,7 @@ then plain Markdown that tells the agent when and how to do the work:
 ---
 name: spike
 description: One sentence on what it does. Use when ... (this is how the agent decides to load it).
-source: "dusk_code"
+source: "Duskcode"
 author: "Your Name"
 license: MIT
 ---

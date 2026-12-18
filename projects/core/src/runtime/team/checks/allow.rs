@@ -80,7 +80,7 @@ async fn unallowed(launcher: &Launcher, lead: &str) -> Result<Vec<String>> {
 }
 
 /// The chat's approval mode as its commands are judged: its own, else the settings'.
-async fn policy(launcher: &Launcher, lead: &str) -> ApprovalPolicy {
+pub(in crate::runtime::team) async fn policy(launcher: &Launcher, lead: &str) -> ApprovalPolicy {
     let config = launcher.config.current();
     match launcher.state.thread_approvals(lead).await {
         Ok(Some(policy)) => policy,

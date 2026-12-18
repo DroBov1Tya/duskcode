@@ -17,19 +17,20 @@ mod interface;
 mod permission;
 mod workshop;
 
-pub use compat::{Client, Os, allows, runs_here};
+pub use compat::{Client, Os, allows, known_clients, runs_here, supports};
 pub use contract::{ForgeProvides, KindAuth, KindSpec, ProviderProvides, Provides};
 pub use interface::{
     Button, ButtonIcon, ButtonPlace, FromPlugin, ListItem, MAX_CONTEXT, MAX_FRAME, MAX_LINE,
     MAX_NODES, MAX_TEXT, Opens, Part, Place, PressContext, Pressed, RowLayout, Size, ToPlugin,
     Tone, TouchPhase, UiEvent, Widget, check_view,
 };
-pub use permission::{KeyUse, Permissions, ProjectAccess};
+pub use permission::{KeyUse, Network, Permissions, ProjectAccess, connector_program};
 pub use workshop::{
-    Auth, CATEGORIES, Connector, ConnectorState, Contents, Cover, CoverArt, FilePreview, FileRef,
-    Hsl, Kind, LOCAL_SOURCE, Listing, MAX_LABEL_CHARS, MAX_SUGGESTED, OFFICIAL_SOURCE, Order,
-    PICKS, PREVIEW_BYTES, Picks, Probe, RepoStars, Review, RunBy, Runs, SEARCH_WORKSHOP_TOOL,
-    SUGGEST_TOOL, Scope, ScreenshotRef, ServerSpec, SourceFailure, SourceRow, StoreFilter,
-    StoreList, StoreRequest, Suggested, Suggestion, Tier, UpdateReport, categories, cover_art,
-    listing_id,
+    Auth, CATEGORIES, Category, Connector, ConnectorState, Contents, Cover, CoverArt, FilePreview,
+    FileRef, Filed, Hsl, Incompatibility, Kind, KindTab, LOCAL_SOURCE, Listing, MAX_LABEL_CHARS,
+    MAX_SUGGESTED, OFFICIAL_SOURCE, Order, PICKS, PREVIEW_BYTES, Picks, Probe, RepoStars, Review,
+    RunBy, Runs, SEARCH_WORKSHOP_TOOL, SUGGEST_TOOL, Scope, ScreenshotRef, Section, ServerSpec,
+    Sort, SourceFailure, SourceRow, StoreFilter, StoreList, StoreRequest, Suggested, Suggestion,
+    TAXONOMY, Tier, UpdateReport, category_label, category_words, cover_art, listing_id, primary,
+    rail, source_label,
 };

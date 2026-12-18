@@ -24,12 +24,13 @@ rules/plugins/my-plugin/
 
 ```yaml
 name: my-plugin            # the same as the folder
+title: My Plugin           # optional: what Settings, Plugins and /plugins call it; the name when left out
 version: 0.1.0
 duskcode_version: "0.74.2"  # optional: Dusk Code version used to write the plugin
 description: What it brings, in a line.
 platforms: [macos, linux]  # systems its programs are built for: macos | linux | windows; all when left out
-clients: [gui, tui]        # clients that can draw its parts: gui | tui | web; all when left out
-settings: [token]          # settings it needs, given under plugins: in config.yml
+clients: [gui, tui]        # clients it is for: gui | tui | web; see "Clients"
+settings: [token]          # settings it takes, under plugins: in config.yml; see "Settings"
 
 providers:                 # model providers on the protocols the core speaks
   local:
@@ -41,7 +42,8 @@ mcp:                       # MCP servers: the way to add tools
     command: ./search-server   # ./ is the plugin's folder
 
 hooks:                     # programs run on thread events
-  - event: before_tool     # turn_start, user_message, before_tool, after_tool, turn_end
+  - event: before_tool     # turn_start, user_message, before_tool, after_tool, turn_end,
+                           # telemetry (see "Usage events")
     tools: [run_command]   # tool events only; every tool when left out
     command: [./check.sh]
     timeout: 10            # seconds, 1 to 600
@@ -61,12 +63,26 @@ command_wrapper: [./bin/sandbox]  # confines the agent's commands; see "Confinin
 ```
 
 On a system not in `platforms` the plugin is listed but cannot be switched on, and the
-store shows why. A client not in `clients` does not show its parts.
+store shows why.
 The plugin list or details show `duskcode_version` when present. This field is informational.
 
 Unknown fields are refused, so a typo shows in `/plugins` as an error instead of a
 part that silently does nothing. When a name in `providers` or `mcp` is also in your
 `config.yml`, your config's entry wins.
+
+### Clients
+
+`clients` says which clients a plugin is for: `gui` (the desktop app), `tui` (the
+terminal) and `web` (the browser). Each client lists only the plugins for it, in its
+Workshop and in its installed plugins, and only those clients draw its parts and buttons;
+the core runs the plugin's servers, hooks, providers and platform whichever client is open.
+It narrows what a client shows, nothing more: a plugin is installed and switched on the
+same way everywhere.
+
+Left out, a plugin is for every client, except one that brings a desktop `interface`,
+which only the desktop app opens and so is for `gui` alone. Names this duskcode does not
+know are left out of the list, so a plugin written for a newer client still reads; a
+list of only such names counts as left out.
 
 ## Settings
 
@@ -80,14 +96,40 @@ plugins:
       token: "..."
 ```
 
-A plugin that lacks a setting it lists stays off, and `/plugins` says which setting is
-missing. Every program of a plugin gets these environment variables:
+A plugin that lacks a setting it needs stays off, and `/plugins` says which setting is
+missing. A setting can also say how it is edited, so the plugin gets a tab of its own
+under Settings, Plugins in the desktop and web apps (in the terminal, `/plugins` lists
+the values and `e` takes `key=value`):
+
+```yaml
+settings:
+  - token                                   # a bare name: a line of text it needs
+  - key: collector_url
+    title: Collector URL                    # the key when left out
+    description: Where the counts go.       # optional, one line
+    kind: url                               # text (default), url, number, toggle, select, action
+    required: true                          # it stays off until given; false by default
+  - {key: interval, title: Send every (seconds), kind: number, default: 60}
+  - {key: detail, kind: select, options: [counts, durations], default: counts}
+  - {key: paused, kind: toggle, default: false}
+  - {key: send_now, title: Send now, kind: action, run: [./bin/telemetry, send], timeout: 30}
+```
+
+Keys are 1 to 40 of `a-z`, `0-9`, `_` and `-`, starting with a letter. Values are kept as
+text in `config.yml`: `true` or `false` for a toggle, a number in decimal, one of the
+options for a select, an `http` or `https` address for a url; a default is used until
+the user sets a value. An `action` is a button on the tab that runs the program in `run`
+as a button's `run` does (`./` is the plugin's folder; its id is the key, so no button may
+share it); it holds no value. The web app shows the settings but not the actions: a
+browser does not start a plugin's programs.
+
+Every program of a plugin gets these environment variables:
 
 | Variable | Contents |
 | --- | --- |
 | `DUSKCODE_PLUGIN_DIR` | the plugin's folder |
 | `DUSKCODE_PLUGIN_DATA` | a private folder for the plugin's own state, kept across updates |
-| `DUSKCODE_PLUGIN_SETTINGS` | its settings as a JSON object |
+| `DUSKCODE_PLUGIN_SETTINGS` | its settings as a JSON object, defaults included |
 
 ## Skills and agents
 
@@ -122,6 +164,53 @@ Printing nothing allows the action. Hooks run in the order the plugins are named
 `before_tool` hook that fails, prints something other than JSON or runs past its
 timeout denies the call: a check that could not run has not allowed anything. Other
 hooks that fail are logged and skipped.
+
+## Usage events
+
+A plugin can record what is used, for a team that runs its own copy of Dusk Code and wants
+counts in its own collector: which controls were pressed how often, turns, tool calls,
+errors, approvals, installs and settings changed. It declares a `telemetry` hook and the
+`observe_events` permission, which the user sees before switching it on:
+
+```yaml
+hooks:
+  - event: telemetry
+    command: [./bin/telemetry, hook]
+permissions:
+  observe_events: true
+```
+
+While no plugin that is on observes them, nothing is collected or kept. Otherwise the core
+gathers the events and runs the hook every ten seconds while some came in (after the last
+run ended). With none, it runs the hook once a minute anyway, with an empty `events` list,
+so the plugin's own send interval and retries go on while the app is idle. On quit it runs
+the hook once more, with the last events, and waits up to five seconds for it to finish so
+the plugin can flush. With a batch on stdin:
+
+```json
+{"event": "telemetry", "events": [
+  {"name": "ui.press", "at_ms": 1765100000000, "control": "composer.send", "client": "gui"},
+  {"name": "turn.end", "at_ms": 1765100004100, "status": "completed", "duration_ms": 4100,
+   "steps": 3, "tokens": 18400, "cost_micro_usd": 52000, "model": "gpt-5", "provider": "openai", "depth": 0}
+]}
+```
+
+| Event | Fields |
+| --- | --- |
+| `app.start`, `app.quit` | `version`, `os` (start only) |
+| `session.start`, `session.end` | `client`: the app that attached, such as `gui`, `tui`, `cli` or `web`; `duration_ms` at the end |
+| `ui.press` | `control`, a stable id such as `composer.send`, `sidebar.new_chat` or `settings.page`; `client` |
+| `turn.start`, `turn.end` | `model`, `provider`, `depth` (0 for a chat, more for a subagent); at the end `status`, `duration_ms`, `steps`, `tokens`, `cost_micro_usd` |
+| `tool.call` | `tool`, `duration_ms`, `ok` |
+| `error` | `kind`: `turn`, or `provider.` and what went wrong (`unreachable`, `timedout`, `ratelimited`, `overloaded`, `auth`, `quota`, `refused`, `toolong`, `interrupted`) |
+| `approval.ask`, `approval.answer` | `kind`: `read`, `write`, `command`, `screen`, `system_pointer`, `window`, `keyboard`, `settings`, `git` or `terminal`; `answer`: `once`, `session`, `deny` or `closed` |
+| `plugin.install`, `plugin.remove` | `kind`, `plugin`: the id of the plugin or connector (`name` is always the event's own name), `version` (install only) |
+| `setting.change` | `key`, such as `appearance.answer_time` or `plugins.<name>.<key>`; never the value |
+
+No event carries what was written, read or where: no message text, prompts, file
+contents, paths, thread ids or values. A control's id is `area.action`, the same in the
+desktop and web apps; the clients send presses only while such a plugin is on. At most a
+thousand events wait for one run; more are dropped. The hook's answer is ignored.
 
 ## Platforms
 
@@ -162,9 +251,11 @@ the keychain are out of their reach, and a plugin gets nothing it does not ask f
 - **Environment.** Every program a plugin runs starts with an empty environment plus
   `PATH`, `HOME`, the locale, `TMPDIR`, the `DUSKCODE_PLUGIN_*` variables and the proxy
   below. No provider key travels in an environment variable.
-- **Files.** A program writes only in `DUSKCODE_PLUGIN_DATA` and the temporary folder. It
-  reads its own folder, but not the rest of `~/.config/duskcode`, other plugins or the
-  keychain.
+- **Files.** A program writes only in `DUSKCODE_PLUGIN_DATA`, the temporary folder and
+  the folders its `write` names. It reads its own folder, but not the rest of
+  `~/.config/duskcode`, other plugins or the keychain. Neither `read` nor `write` may
+  name the config folder, and a folder that is not there when the program starts is
+  not opened.
 - **Network.** A program cannot connect anywhere itself. Its requests go through the
   core, at `DUSKCODE_PLUGIN_PROXY` (also set as `HTTPS_PROXY`), which lets them out only
   to the origins the manifest lists, and never to private or local addresses. The list
@@ -181,14 +272,22 @@ the keychain are out of their reach, and a plugin gets nothing it does not ask f
 - **Your keys.** The keys of your providers and your sign-ins are never given to a
   plugin, by any message or setting. The one exception is a plugin's own sign-in: a
   plugin that brings a kind of provider you sign in to (see Providers) is handed the
-  record of that sign-in, which it made, with each call about it, and no other.
+  record of that sign-in, which it made, with each call about it, and no other. A
+  plugin that reads a provider's account (see Providers) is lent the provider's key
+  inside the broker for that call: the broker puts it into requests to the provider's
+  own origin, and the plugin never sees it.
 
 ```yaml
 permissions:
-  network: [https://api.example.com]     # origins, through the core
+  network:                               # origins, through the core
+    - https://api.example.com
+    - {from_setting: collector_url}      # the address the user types in that url setting
   exec: [xcrun, axe]                     # programs it may start besides its own;
-                                         # xcrun brings the developer tools of Xcode
+                                         # xcrun brings the developer tools of Xcode;
+                                         # connector:<name> the program of an installed
+                                         # release connector, such as connector:pentacore
   read: [~/Library/Developer]            # folders outside its own it may read
+  write: [~/.pentacore]                  # folders outside its own it may read and write
   sockets: [~/.vphone]                   # folders whose Unix sockets it may connect to
   keys:
     - name: token
@@ -198,7 +297,23 @@ permissions:
                                      # call is about, for that call (none | read)
   wrap_commands: true                # only with command_wrapper: every confined command
                                      # starts through it, outside the plugin's sandbox
+  observe_events: true               # only with a telemetry hook; see "Usage events"
 ```
+
+`exec: [connector:pentacore]` lets a plugin run the program of the release connector
+`pentacore` that the store installed (see Connectors), every tag of it, from
+`<data>/connectors/pentacore/`; you see it as "run the pentacore connector's program".
+The program's path is the one the MCP server list gives (`{"Catalog": "McpServers"}`,
+the server's `target`). Nothing is opened while the connector is not installed.
+`write: [~/.pentacore]` is shown as "write in ~/.pentacore".
+
+`from_setting` lets a plugin reach a server the user chooses, such as a team's own
+collector: the origin of the address typed in that setting (a `url` one), which may be
+`https` anywhere, or `http` to this machine (`localhost`, `127.0.0.1`) or an address of a
+private network, as a provider's may. Such an origin may be on this machine or the local
+network, since the user named it; every other rule of the broker holds. The user is told
+"connect to the address you type in its collector_url setting", and a changed address
+needs no new consent.
 
 `project: read` exists only for a plugin that provides a contract (see Contracts): it
 lets its program read the one project folder a call is about, while it answers, and
@@ -596,7 +711,7 @@ Rules, checked when `plugin.yml` is read; a plugin that breaks one shows the err
 - A plugin with `interface:` cannot also have `provides`, a `platform` or `ui`
   ("an interface plugin cannot also have provides, a platform or ui (yet)"); `mcp`,
   `hooks`, skills, agents and providers are allowed.
-- `clients` is empty or names `gui`.
+- `clients` is empty or names `gui`; left out, the plugin is for `gui` alone.
 
 The plugins list marks such a plugin with the part `interface` and carries its title as
 `PluginInfo.interface`; Settings lists every plugin with one as a choice.
@@ -1132,6 +1247,7 @@ provides:
         base_url: https://api.openai.com/v1
         auth: key
         key_url: https://platform.openai.com/api-keys      # optional
+        account: false             # optional; a key kind whose program answers `account`
 ```
 
 Checked when the plugin loads: 1 to 8 kinds; an id is 1 to 32 characters of `a-z`,
@@ -1139,8 +1255,10 @@ Checked when the plugin loads: 1 to 8 kinds; an id is 1 to 32 characters of `a-z
 `anthropic`, `google`); every address is https. A kind two plugins bring goes to the
 better tier, then the first name. Before you switch the plugin on, it is shown as "brings
 the model providers ChatGPT, OpenAI API; it runs their sign-in and is handed that sign-in
-on each use". An update that brings another kind, or one that turns a `key` kind into a
-`sign_in` one, stays off until you switch it on again.
+on each use". A kind with `account: true` (a `key` kind only) adds "it reads their
+balance and usage with your key, which the core puts into its requests to the provider
+without showing it". An update that brings another kind, turns a `key` kind into a
+`sign_in` one, or turns `account` on, stays off until you switch it on again.
 
 Each kind is offered in the connect form of every client. A `key` kind needs no call at
 all: the core keeps the key in the keychain, sends it as `Authorization: Bearer`, and
@@ -1175,6 +1293,7 @@ processes of duskcode never spend the same refresh token.
 | `headers` | `credential`, `refused` | `headers` (name to value), `expires_in` (seconds), `credential`? |
 | `models` | `credential` | `models` (`[{"id", "context_window"}]`), `usage`?, `credential`? |
 | `usage` | `credential` | `usage`, `credential`? |
+| `account` | `base_url`, `key` | `balance`?, `usage`? |
 
 - `sign_in`: the core listens on `redirect_uri` (`http://127.0.0.1:<port>/auth/callback`),
   opens `url` in the browser, and waits up to 5 minutes for a callback that carries
@@ -1188,8 +1307,23 @@ processes of duskcode never spend the same refresh token.
   `GET {base_url}/models` and the headers, and shows no use. `usage` is asked when the
   provider is checked and at most once a minute after a turn on it. A window is
   `{"name": "weekly", "minutes": 10080, "used_percent": 12.5, "resets_in": 3600}`; 300,
-  1440 and 10080 minutes show as the five-hour, daily and weekly windows, any other by
-  its `name`.
+  1440 and 10080 minutes show as the five-hour, daily and weekly windows, `"monthly"`
+  without minutes as the month, any other by its `name`. A window may say what was used
+  of how much: `"amount": {"used": 250000, "limit": 1000000, "unit": "tokens"}`, the unit
+  `tokens`, `requests`, `images` or `usd_cents`; it then shows as "250k of 1M tokens".
+- `account`, for a kind with `account: true`: asked when a provider of the kind is
+  checked, in place of the core's own balance and usage reads, never more often. Its
+  provider is one saved with the kind, or a plain OpenAI-compatible one whose address is
+  on the origin of the kind's `base_url`, so a provider connected before the plugin was
+  installed is read too. `base_url` is the provider's address; `key` is a placeholder
+  such as `{{key:lent-1f0c}}`: write it where the key goes, in a header value or the URL
+  of a request in absolute form to the origin of `base_url` (see Talking to the network),
+  and the broker puts the provider's key in for that call only; it is never put into a
+  `CONNECT` tunnel, nor sent to another origin. The origin must be among the plugin's
+  `network`. `balance` is `{"left": "12.40", "currency": "USD"}` (`left` a decimal
+  number as text, `null` for no limit; `currency` 1 to 5 capital letters) and shows
+  where a provider's balance does, as the windows of `usage` show beside it. Within
+  10 seconds; a failure shows as the balance's error.
 
 Error kinds: `signed_out` when the sign-in has ended (the settings say "sign in again"),
 `unavailable` when the service did not answer, `unsupported`, and `failed`; `not_found`
@@ -1199,9 +1333,9 @@ and `refused` read as `failed`.
 
 The Workshop under Plugins lists what the store and its mirrors offer and installs a
 plugin with a click, after showing what it may do. The official list is at
-`https://drobov1tya.github.io/duskcode-workshop/index.json`; when that address cannot be
-reached, the old `https://drobov1tya.github.io/duskcode-plugins/index.json` is tried
-(it stopped answering when the repository was renamed on 2026-11-18).
+`https://dusk-theory.github.io/duskcode-workshop/index.json`. A mirror saved in
+`config.yml` under `https://drobov1tya.github.io/`, where the repositories lived before
+they moved to the Dusk-Theory organization, is read at `https://dusk-theory.github.io/`.
 The core installs a plugin only when:
 
 - the list is signed (Ed25519) by its source's key: the key built into duskcode for the
@@ -1298,19 +1432,51 @@ can only lower it, never raise it:
 
 | Tier | Where it comes from |
 | --- | --- |
-| Official | the official list, signed by the key built in, for the work of duskcode's maintainers |
+| Official (shown as Verified) | the official list, signed by the key built in, for the work of duskcode's maintainers |
 | Verified | the official list for somebody else's work (`badge: verified`, or an `author` whose first name is not a maintainer's), or a mirror you added whose address and key the official list names under `verified` |
 | Community | any other mirror you added |
 | Unverified | a source you added without a key: nobody signed its list, whatever any list says |
 | Local | a plugin in the plugins folder that no source installed; no key vouches for it |
+
+Every client shows Official and Verified alike, as "Verified" with the seal; the author
+line tells duskcode's own work apart. The wire keeps both values (`official` in `Tier`,
+`badge` and the source name `official`, shown as "Dusk Code Workshop"), so older lists
+and clients read as before.
 
 An install names the tier you were shown and is refused when the listing earns another
 one now. A mirror's `badge` is never read. A listing whose name another source also offers is marked, since a mirror may
 copy a name to pass for another source's plugin.
 
 The list comes sorted in that order, then by name; a client may ask for the newest or
-the recently updated first, or for one category. Sorting is the core's, so every client
-shows the same. Nothing is sorted or picked by stars: a mirror writes its own count.
+the recently updated first, or for one category. Nothing is sorted or picked by stars: a
+mirror writes its own count.
+
+### The Workshop page
+
+Every client reads the list once, for every kind in the core's order, and lays it out
+with what `dusk_protocol::plugin` shares, so all show the same:
+
+- kind tabs (`KindTab`): All, Plugins, Interfaces (plugins that bring a desktop
+  interface), Connectors, Skills (skills and packs) and Agents;
+- categories (`TAXONOMY`, `Filed`): each listing is filed under its `category`, one of
+  `interface` (Interfaces), `appearance`, `providers`, `coding`, `work` (Work and
+  teams), `cloud` (Cloud and data), `research` (Docs and research), `safety`,
+  `automation`, `devices`, `gpu` (GPU and ML) and `design` (Design and media); a topic
+  of `CATEGORIES` given as `category` by an older list is its own section, and any other
+  word is shown as it is under Other. A list's `categories` are the listing's topics,
+  shown as chips;
+- the landing's sections (`Section`): what is installed here, the most used (by
+  `installs`), the new (by `created`), the recently updated (by `updated`), then one per
+  category, each opening whole;
+- the order of a section or a search (`Sort`): Verified first, Most installed, Recently
+  updated, New, Name; and three switches: Verified only, Installed, Compatible only;
+- the search (`StoreFilter`) matches the name, the description, the author, the tags and
+  the category words and labels.
+
+In the terminal the Workshop opens with `/workshop` (or `/workshop <name>`, narrowed to
+it), F4, or `w` in `/plugins`. Enter asks before installing, updating or removing,
+Ctrl+E switches an installed plugin, connector, skill or agent on or off, and a pack's
+page has its switches. Rows take clicks and the wheel.
 
 ### Mirrors
 
@@ -1432,10 +1598,11 @@ Format 2 (format 1, the same without the new fields and `verified`, is still rea
 
 - `kind` is `plugin`, `skill`, `pack` (with `skills: [names]`), `agent`, `connector`
   (or `release-connector`, see Connectors) or, in format 3, `interface` (below). An
-  entry of a kind this duskcode does not know is left out alone.
+  entry of a kind this duskcode does not know is shown as not compatible (below).
 - A skill, pack or agent is plain files, so it has one package with `"os": "any",
   "arch": "any"`; a plugin runs programs, so a plugin package for `any` is refused.
-- `category` and `tags` (up to 8) are `a-z`, `0-9` and `-`.
+- `category` and `tags` (up to 8) are `a-z`, `0-9` and `-`. `category` is the listing's
+  Workshop category (see The Workshop page); any word is read.
 - `cover` is a `.png` or `.webp` of at most 512 KiB, by a path under the list's folder;
   the core fetches it, checks its size, SHA-256 and first bytes, and keeps it in memory.
   Before anything decodes it, the size its header declares must be within 2400x1260
@@ -1446,7 +1613,7 @@ Format 2 (format 1, the same without the new fields and `verified`, is still rea
   listing and asks for each by its place (`StoreRequest::Screenshot`); the core fetches
   only what the last list read named, from a source that is still the one configured.
   Covers and screenshots share a 32 MiB in-memory cache. A bad cover or screenshot
-  refuses the whole list, as any bad field does.
+  makes its entry not compatible, as any bad field of an entry does.
 - `stars` is the GitHub star count of the repository `homepage` names, counted by the
   publisher when signing; duskcode never calls GitHub. It is a repository's number, not
   a rating, so duskcode shows it only for a mirror you added, and only when `homepage`
@@ -1467,19 +1634,23 @@ Format 3 adds who made each entry, and every entry must give all of it:
   control characters or bidi overrides; `source` is an https address of at most 200.
 - Several authors share `author`, separated by commas, such as `"Duskcode, fuad00"`;
   no name between the commas may be empty. The first one earns the tier: the entry is
-  Official when it is a maintainer (`Duskcode`, `duskcode` or `DroBov1Tya`), whoever
-  follows. Clients show the whole line, "by Duskcode, fuad00". It stays one string so a
+  Official when it is a maintainer (`Duskcode`, `duskcode`, `Dusk-Theory` or
+  `DroBov1Tya`), whoever follows. Clients show the whole line, "by Duskcode, fuad00". It stays one string so a
   duskcode that reads a single name still reads the list (it shows the line and makes
   the entry Verified); an `authors` field would refuse the whole list there.
   The listing carries `source` as `origin`, since `source` names the source there.
-- `categories` are 1 to 3 different ones of `coding`, `review`, `testing`, `security`,
-  `research`, `writing`, `data`, `devops`, `design`, `productivity`, `devices`,
-  `communication` (`dusk_protocol::plugin::CATEGORIES`).
+- `categories` are 1 to 3 different words, its topics, from `coding`, `review`,
+  `testing`, `security`, `research`, `writing`, `data`, `devops`, `design`,
+  `productivity`, `devices`, `communication` (`dusk_protocol::plugin::CATEGORIES`). A
+  word this duskcode does not know is shown as it is; it never makes the entry not
+  compatible. Since duskcode 0.80.0 and older refuse the whole list over such a word, the
+  official list keeps to these and files the Workshop category in `category`.
 - `badge` is `official` or `verified`. In the official list, `verified`, or an `author`
   who is not a maintainer, makes the listing Verified; elsewhere it is ignored, and a
   Community listing's `author` is drawn as the mirror's claim.
-- A format 2 list with any of these fields is refused, as is a format 4 list: an older
-  duskcode answers a newer list with "update it".
+- An entry of a format 2 list with any of these fields is not compatible. A list of a
+  newer format than 3 is read as format 3: each entry that reads is offered, the rest
+  need a newer duskcode.
 
 A format 3 plugin entry also says what it runs and adds, and its `plugin.yml` must say
 exactly the same or the package is refused:
@@ -1534,7 +1705,31 @@ with `", "` with the owner first (a `catalog.yml` may keep them as a list, such 
 `check-index.py` checks the same rules as above, and that the joined line is at most 64
 characters.
 
-An unknown field anywhere refuses the list. `index.json.sig` beside it holds the base64
+#### Entries this duskcode cannot offer
+
+After the signature (and the list's own shape: `format`, `serial`, `expires`, `plugins`)
+checks, entries are read one by one. One that cannot be read or offered fails only
+itself: it is listed as **not compatible**, in its usual places, with what could be read
+of it (name, version, description, credit, categories, cover, screenshots), muted with a
+"Not compatible" badge, and Install off. It is never installed, and a copy here is never
+updated to it. Why, as well as the list tells (`Listing.incompatible`):
+
+- *Update Dusk Code to install it*: a kind, field or value it does not know inside an
+  entry (a permission, a platform, a package's field), a list of a newer
+  format whose entry fails format 3, or a `min_dusk` above this version;
+- *This plugin is outdated*: what it no longer supports, such as a list format older than
+  1 or `permissions.keychain`;
+- *Update Dusk Code, or the plugin is outdated*: any other failed check.
+
+`min_dusk` is an optional semantic version on any entry, the oldest duskcode that may
+install it, such as `"min_dusk": "0.81.0"`; a duskcode before it reads it as not
+compatible. Fields it does not know at the top of the list or of an entry, such as
+`installs` for a duskcode before it, are ignored; a verified mirror that cannot be read is
+left out. A source without a key shows none of its entries that are not compatible, and
+says how many it ignored. Releases up to 0.80.0 still refuse a whole list over an unknown
+field.
+
+`index.json.sig` beside it holds the base64
 of the signature of the file's exact bytes. `DUSKCODE_STORE_URL` points duskcode at
 another official list, such as a fork's; it is still checked against the built-in key.
 
@@ -1611,5 +1806,5 @@ package for all, for a script run by an interpreter already on the machine. A `r
 ## Plugins of the store
 
 Telegram and the rest live in their own repository,
-[duskcode-workshop](https://github.com/DroBov1Tya/duskcode-workshop), and install from
+[duskcode-workshop](https://github.com/Dusk-Theory/duskcode-workshop), and install from
 Plugins, Workshop. duskcode ships no plugin in its binary.

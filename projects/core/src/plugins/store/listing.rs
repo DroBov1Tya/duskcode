@@ -129,6 +129,34 @@ pub fn listing(
     }
 }
 
+/// The listing of an entry this duskcode cannot offer: shown with what could be read of
+/// it and why, never installed, and with no update for the version here.
+pub fn incompatible(
+    paths: &Paths,
+    record: &Record,
+    source: &Fetched,
+    item: &super::index::Incompatible,
+) -> Listing {
+    let entry = &item.entry;
+    let installed = match entry.kind {
+        Kind::Connector => record
+            .connectors
+            .get(&entry.name)
+            .filter(|added| added.is_from(source))
+            .map(|added| added.version.clone()),
+        _ => record
+            .installed_from(paths, source, &entry.name)
+            .map(|item| item.version.clone()),
+    };
+    Listing {
+        installed,
+        unfit: Some(item.why.text().to_owned()),
+        incompatible: Some(item.why),
+        origin: entry.source.clone(),
+        ..listing_of_kind(source, entry, tier(source, entry))
+    }
+}
+
 /// A connector's listing: added when the store added it from this source and the config
 /// still has that server; a server of the user's under its name is theirs, and keeps the
 /// listing from being added.
@@ -269,8 +297,7 @@ pub fn taken(
         .iter()
         .flat_map(|item| {
             item.index
-                .plugins
-                .iter()
+                .entries()
                 .filter(move |entry| matches!(tier(item, entry), Tier::Official | Tier::Verified))
                 .map(|entry| entry.name.clone())
         })
@@ -357,9 +384,10 @@ pub fn guard_names(listings: &mut [Listing], taken: &BTreeMap<String, BTreeSet<S
 }
 
 /// Who the Official mark is for: the maintainers of the official Workshop, as its
-/// publisher (`scripts/repo.py`) names them. "Duskcode" is the canonical name; the
-/// lowercase one stays for lists signed before it.
-const OWNERS: [&str; 3] = ["Duskcode", "duskcode", "DroBov1Tya"];
+/// publisher (`scripts/repo.py`) names them. "Duskcode" is the canonical name;
+/// "Dusk-Theory" is the organization the repositories live in; the lowercase name and
+/// "DroBov1Tya" stay for entries signed under them before.
+const OWNERS: [&str; 4] = ["Duskcode", "duskcode", "Dusk-Theory", "DroBov1Tya"];
 
 /// The names in an author line, such as "Duskcode, fuad00": several authors share the
 /// one line separated by commas, so a duskcode that reads one name still reads the list

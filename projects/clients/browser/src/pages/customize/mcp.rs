@@ -13,6 +13,9 @@ use dusk_protocol::{
 };
 use leptos::prelude::*;
 
+/// The text a new server starts from, here and in the Workshop's Add.
+pub(super) const NEW_SERVER: &str = "{\n  \"name\": \"\",\n  \"command\": \"\",\n  \"args\": []\n}";
+
 #[component]
 pub fn Mcp(discover: RwSignal<Option<bool>>) -> impl IntoView {
     let servers = RwSignal::new(Vec::<McpInfo>::new());
@@ -27,11 +30,11 @@ pub fn Mcp(discover: RwSignal<Option<bool>>) -> impl IntoView {
     let editing = RwSignal::new(None::<Option<String>>);
     let text = RwSignal::new(String::new());
     let add = move |_| {
-        text.set("{\n  \"name\": \"\",\n  \"command\": \"\",\n  \"args\": []\n}".to_owned());
+        text.set(NEW_SERVER.to_owned());
         editing.set(Some(None));
     };
     view! {
-        <div class="row-actions"><button class="primary" on:click=add>"Add a server"</button></div>
+        <div class="row-actions"><button class="primary" data-ui="customize.add_mcp" on:click=add>"Add a server"</button></div>
         {move || (loaded.get() && servers.with(Vec::is_empty))
             .then(|| super::workshop::nothing_installed(Scope::Connectors, discover))}
         <div class="cards">
@@ -64,11 +67,11 @@ pub fn Mcp(discover: RwSignal<Option<bool>>) -> impl IntoView {
                                 let toggle = toggle.clone();
                                 run(api::switch(Flag::Mcp(toggle), on), move |()| load());
                             } />
-                            <button class="ghost" on:click=move |_| {
+                            <button class="ghost" data-ui="customize.restart_mcp" on:click=move |_| {
                                 let name = restart.clone();
                                 run(async move { api::restart_mcp(&name).await }, move |()| load());
                             }><Icon name=IconName::RefreshCw />"Restart"</button>
-                            {server.remote.then(|| view! { <button class="ghost" on:click=move |_| {
+                            {server.remote.then(|| view! { <button class="ghost" data-ui="customize.sign_in_mcp" on:click=move |_| {
                                 let name = sign_in.clone();
                                 run(async move { api::sign_in_mcp(&name).await }, move |msg| state().fail(msg));
                             }>"Sign in"</button> })}

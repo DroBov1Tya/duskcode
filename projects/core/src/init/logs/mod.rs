@@ -1,7 +1,9 @@
 //! Raw log files under `logs/` beside the config: `core.log` for the core and the
 //! libraries it uses, and one named by the client, such as `tui.log`, for its own events. Each
 //! line is plain text: time, level, source and message. `DUSKCODE_LOG` sets what is
-//! written the way `RUST_LOG` does, `info` when unset. A file over `MAX_BYTES` at start
+//! written the way `RUST_LOG` does; unset, it is `info`, and `warn` for the window toolkit
+//! (gpui). Lines the libraries write through the `log` crate, gpui's renderer errors
+//! among them, are logged like any other. A file over `MAX_BYTES` at start
 //! is kept as `.1` and a new one begun. Secrets never reach the logs: the config and
 //! every error that could quote one are redacted before they are logged, and every line
 //! goes out with the keys and tokens in it hidden (`mask`).
@@ -75,14 +77,7 @@ pub fn init(paths: &Paths, client: &'static str, file: &str, role: LogRole) -> R
     let own = open(&directory.join(format!("{file}.log")))?;
     let is_client =
         move |target: &str| target == client || target.starts_with(&format!("{client}::"));
-    let level = EnvFilter::try_from_env(LEVEL_VARIABLE)
-        .unwrap_or_else(|_| EnvFilter::new("info"))
-        // rmcp writes OAuth codes and tokens at debug.
-        .add_directive(
-            "rmcp::transport::auth=info"
-                .parse()
-                .expect("a valid directive"),
-        );
+    let level = level(EnvFilter::try_from_env(LEVEL_VARIABLE).ok());
     tracing_subscriber::registry()
         .with(level)
         .with(core.map(|core| {
@@ -109,6 +104,18 @@ pub fn init(paths: &Paths, client: &'static str, file: &str, role: LogRole) -> R
     Ok(())
 }
 
+/// What is written: the user's choice, or else `info`, with gpui's own chatter left out.
+fn level(chosen: Option<EnvFilter>) -> EnvFilter {
+    chosen
+        .unwrap_or_else(|| EnvFilter::new("info,gpui=warn"))
+        // rmcp writes OAuth codes and tokens at debug.
+        .add_directive(
+            "rmcp::transport::auth=info"
+                .parse()
+                .expect("a valid directive"),
+        )
+}
+
 /// The log file to append to, private to the user, the old one set aside when large.
 fn open(path: &Path) -> Result<File> {
     if fs::metadata(path).is_ok_and(|metadata| metadata.len() > MAX_BYTES) {
@@ -124,4 +131,54 @@ fn open(path: &Path) -> Result<File> {
     }
     // A link planted at the log's path is not followed.
     open_no_follow(&mut options, path).with_context(|| format!("cannot open {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io,
+        sync::{Arc, Mutex},
+    };
+
+    use tracing_subscriber::{fmt, layer::SubscriberExt};
+
+    #[derive(Clone, Default)]
+    struct Lines(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for Lines {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn lines_of_the_log_crate_are_written_and_gpui_is_quiet_below_warn() {
+        let lines = Lines::default();
+        let writer = lines.clone();
+        let subscriber = tracing_subscriber::registry()
+            .with(super::level(None))
+            .with(
+                fmt::layer()
+                    .with_ansi(false)
+                    .with_writer(move || writer.clone()),
+            );
+        // What `try_init` does for the process once the `tracing-log` feature is on.
+        let _ = tracing_log::LogTracer::init();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        log::error!(target: "gpui_macos::window", "failed to retrieve next drawable");
+        log::info!(target: "gpui::window", "a frame was drawn");
+        log::info!(target: "some_library", "it started");
+        let written = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+        assert!(
+            written.contains("gpui_macos::window") && written.contains("next drawable"),
+            "{written}"
+        );
+        assert!(!written.contains("a frame was drawn"), "{written}");
+        assert!(written.contains("it started"), "{written}");
+    }
 }

@@ -6,7 +6,10 @@ use crate::{
     state::{AppState, View, state},
     ui::run,
 };
-use dusk_protocol::{config::Settings, plugin::Scope};
+use dusk_protocol::{
+    config::Settings,
+    plugin::{Client, Scope},
+};
 use leptos::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -72,7 +75,7 @@ pub fn Customize(tab: Tab) -> impl IntoView {
             <div class="tabs">
                 {TABS.map(|(t, label)| view! {
                     <button class="tab" class:active=move || t == tab
-                        on:click=move |_| app.show(View::Customize(t))>{label}</button>
+                        data-ui="customize.tab" on:click=move |_| app.show(View::Customize(t))>{label}</button>
                 })}
             </div>
             {tab.scope().map(|_| view! { <workshop::ViewSwitch discover discovering /> })}
@@ -97,9 +100,10 @@ fn nothing_installed(scope: Scope, panel: RwSignal<Option<Settings>>, app: AppSt
     match scope {
         Scope::Connectors => panel.with(|p| p.as_ref().is_some_and(|p| p.mcp.is_empty())),
         Scope::Skills => panel.with(|p| p.as_ref().is_some_and(|p| p.skills.is_empty())),
-        Scope::Plugins => app
-            .status
-            .with(|s| s.as_ref().is_some_and(|s| s.plugins.is_empty())),
+        Scope::Plugins => app.status.with(|s| {
+            s.as_ref()
+                .is_some_and(|s| !s.plugins.iter().any(|plugin| plugin.supports(Client::Web)))
+        }),
         Scope::Agents => false,
     }
 }

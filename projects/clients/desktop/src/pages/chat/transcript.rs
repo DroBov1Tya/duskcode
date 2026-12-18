@@ -220,6 +220,7 @@ impl Transcript {
             }
             // Only a step that finishes in sight settles in; the last turn's stand.
             ThreadEvent::TurnStarted(_) => {
+                self.finished_at = None;
                 self.settled.clear();
                 self.swaps.clear();
             }

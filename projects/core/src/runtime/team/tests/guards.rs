@@ -13,7 +13,7 @@ use super::super::{
     members::hand_in::Report,
 };
 use super::{
-    branches::{full_access, git, isolated, repository, writer},
+    branches::{asking, full_access, git, isolated, repository, writer},
     *,
 };
 use crate::{
@@ -147,7 +147,7 @@ async fn a_gate_goes_to_the_wrapper_under_the_guard() {
 async fn deliver_raises_the_users_question_and_merges_nothing() {
     let rig = Rig::new("team_guard_deliver", writes_b).await;
     repository(&rig);
-    full_access(&rig).await;
+    asking(&rig).await;
     let id = rig.plan(&[isolated("make b")]).await.remove(0);
     let before = git(&rig.folder, &["rev-parse", "main"]);
     // While it runs there is nothing to ask.

@@ -1,10 +1,10 @@
-//! The hero: the official picks one at a time, as a card 280 px high across the grid,
+//! The hero: the picks of duskcode's maintainers one at a time, as a card 280 px high,
 //! the cover at 40:21 on the left (on top when the page is narrow) and the panel with
 //! the name, three lines of text, the facts, the state, Details, and previous, dots and
 //! next. It never moves by itself; a change fades in. The controls stay in place while
 //! the pick changes, so the keyboard focus is kept.
 
-use dusk_protocol::plugin::Listing;
+use dusk_protocol::plugin::{Listing, source_label};
 use leptos::prelude::*;
 
 use super::{Shop, card};
@@ -33,13 +33,13 @@ pub fn hero(shop: Shop, picks: Vec<Listing>) -> impl IntoView {
                 {move || text(&current(), at(), count)}
                 <div class="hero-foot">
                     {move || card::slot(&current())}
-                    <button class="ghost" on:click=open>"Details"</button>
+                    <button class="ghost" data-ui="workshop.details" on:click=open>"Details"</button>
                     {(count > 1).then(|| view! {
                         <span class="pager">
-                            <button class="icon" aria-label="Previous pick" on:click=move |_| step(count - 1)>
+                            <button class="icon" aria-label="Previous pick" data-ui="workshop.previous_pick" on:click=move |_| step(count - 1)>
                                 <Icon name=IconName::ChevronLeft /></button>
                             <span class="dots" aria-hidden="true">{dots}</span>
-                            <button class="icon" aria-label="Next pick" on:click=move |_| step(1)>
+                            <button class="icon" aria-label="Next pick" data-ui="workshop.next_pick" on:click=move |_| step(1)>
                                 <Icon name=IconName::ChevronRight /></button>
                         </span>
                     })}
@@ -51,7 +51,7 @@ pub fn hero(shop: Shop, picks: Vec<Listing>) -> impl IntoView {
 
 /// Where it comes from and which of the picks, the name, the text and the facts.
 fn text(listing: &Listing, index: usize, count: usize) -> AnyView {
-    let source = match listing.source.as_str() {
+    let source = match source_label(&listing.source) {
         "" => "duskcode",
         source => source,
     };
@@ -64,17 +64,4 @@ fn text(listing: &Listing, index: usize, count: usize) -> AnyView {
         </div>
     }
     .into_any()
-}
-
-/// The category and tags as quiet chips.
-pub fn tags(listing: &Listing) -> Option<AnyView> {
-    let words: Vec<String> = std::iter::once(&listing.category)
-        .chain(&listing.tags)
-        .filter(|word| !word.is_empty())
-        .cloned()
-        .collect();
-    (!words.is_empty()).then(|| {
-        view! { <div class="tags">{words.into_iter().map(|word| view! { <span class="tag">{word}</span> }).collect_view()}</div> }
-            .into_any()
-    })
 }

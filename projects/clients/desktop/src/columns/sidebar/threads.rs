@@ -1,6 +1,7 @@
 //! A project's chats, and opening one: a chat opened in this window stays open, so its
 //! work goes on while another one is shown.
 
+use crate::ui::Reported;
 use std::{borrow::Cow, collections::HashMap, path::PathBuf};
 
 use dusk_protocol::{project::Project, thread::Thread};
@@ -126,9 +127,8 @@ pub fn chat_row(
         );
     let prefix = "chat";
     let fading = ws.fading.contains(&thread.id);
-    // A chat whose agent works turns a small ring in the identity; the others rest on a
-    // dot, lit in the accent, without motion, while something in it is unread. All stand in a box of one
-    // size, so the titles keep one left edge.
+    // A ring for work, a bar for the current chat, a dot otherwise.
+    // Keep their space fixed so the titles line up.
     let mark = div()
         .size(px(MARK))
         .flex_none()
@@ -144,6 +144,8 @@ pub fn chat_row(
                     icon.rotate(percentage(delta))
                 }),
         )
+    } else if shown {
+        mark.child(div().w_1().h_3().rounded_full().bg(accent))
     } else if thread.unread {
         mark.child(div().size_1p5().rounded_full().bg(accent))
     } else {
@@ -167,6 +169,7 @@ pub fn chat_row(
         .child(
             widgets::chat_title(SharedString::from(format!("{prefix}-title-{id}")), title)
                 .flex_1()
+                .body()
                 .when(thread.unread, |title| title.font_weight(FontWeight::MEDIUM)),
         )
         .children(super::pulls::badge(thread, prefix, cx))
@@ -185,13 +188,14 @@ pub fn chat_row(
                     .child(place),
             )
         })
-        .on_click({
+        .on_press("sidebar.open_chat", {
             let id = id.clone();
             cx.listener(move |ws, _, _, cx| ws.open_chat(&id, cx))
         })
         .on_mouse_down(
             MouseButton::Right,
             cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
+                crate::ui::reported::report("sidebar.chat_menu", cx);
                 ws.chat_menu = Some((id.clone(), event.position));
                 cx.notify();
             }),
@@ -227,10 +231,13 @@ fn archive_button(group: &SharedString, id: &str, cx: &mut Context<Workspace>) -
                 .xsmall()
                 .icon(Icon::default().path(crate::ui::icons::ARCHIVE))
                 .tooltip("Archive")
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    cx.stop_propagation();
-                    ws.archive_chat(&id, cx);
-                })),
+                .on_press(
+                    "sidebar.archive_chat",
+                    cx.listener(move |ws, _, _, cx| {
+                        cx.stop_propagation();
+                        ws.archive_chat(&id, cx);
+                    }),
+                ),
         )
 }
 
@@ -268,10 +275,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The project a new chat that names none goes to: none while the chats are listed by
+    /// last activity, else the one selected.
+    pub fn project_for_new_chat(&self, cx: &App) -> Option<String> {
+        match crate::ui::theme::prefs(cx).chats_by {
+            super::Order::Recent => None,
+            super::Order::Project => self.selected_project().map(|project| project.id.clone()),
+        }
+    }
+
     /// A new chat that is never written to disk; like any new chat it is made when the
-    /// first message is sent.
+    /// first message is sent. While the chats are listed by last activity it belongs to
+    /// no project.
     pub fn new_temporary_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let project = self.selected_project().map(|project| project.id.clone());
+        let project = self.project_for_new_chat(cx);
         self.new_chat(project.as_deref(), window, cx);
         self.temporary_next = true;
         cx.notify();

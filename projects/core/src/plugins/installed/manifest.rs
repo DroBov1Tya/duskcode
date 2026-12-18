@@ -8,8 +8,8 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use dusk_protocol::plugin::{
-    ButtonPlace, Client, MAX_TEXT, Opens, Os, Permissions, Place, ProjectAccess, Provides, allows,
-    runs_here,
+    ButtonPlace, Client, MAX_TEXT, Network, Opens, Os, Permissions, Place, ProjectAccess, Provides,
+    allows, runs_here,
 };
 use serde::Deserialize;
 
@@ -18,6 +18,8 @@ use super::super::{
     interface::{self, Interface},
     ui::icon,
 };
+use super::fields;
+pub use super::fields::SettingConfig;
 use crate::config::{McpServerConfig, ProviderConfig};
 
 pub const MANIFEST_FILE: &str = "plugin.yml";
@@ -31,6 +33,8 @@ pub struct Manifest {
     pub name: String,
     #[serde(default)]
     pub version: String,
+    /// What clients call the plugin, such as on its tab in Settings; its name when left out.
+    pub title: Option<String>,
     /// The Dusk Code version it was written for.
     pub duskcode_version: Option<String>,
     #[serde(default)]
@@ -38,12 +42,14 @@ pub struct Manifest {
     /// The systems its programs are built for; all when empty.
     #[serde(default)]
     pub platforms: Vec<Os>,
-    /// The clients that can draw its parts; all when empty.
-    #[serde(default)]
+    /// The clients it is for; all when empty, the desktop app alone for an interface.
+    /// Names this build does not know are left out.
+    #[serde(default, deserialize_with = "dusk_protocol::plugin::known_clients")]
     pub clients: Vec<Client>,
-    /// Settings the user gives it under `plugins:` in the config, such as a token.
+    /// Settings the user gives it under `plugins:` in the config, such as a token, and
+    /// how its tab in Settings edits them; see [`super::fields`].
     #[serde(default)]
-    pub settings: Vec<String>,
+    pub settings: Vec<SettingConfig>,
     /// What it may do besides running in its own folder; its `keys` are settings that are
     /// secrets, typed in each session and never written to any file.
     #[serde(default)]
@@ -177,6 +183,8 @@ pub enum HookEvent {
     BeforeTool,
     AfterTool,
     TurnEnd,
+    /// Usage events, in batches; needs `observe_events`. See `hooks::Hooks::record`.
+    Telemetry,
 }
 
 /// A command line: the program, then its arguments.
@@ -223,7 +231,10 @@ impl Manifest {
         }
         check_provides(&manifest)?;
         check_wrapper(&manifest)?;
+        let keys = manifest.secrets().collect();
+        fields::check(&manifest.settings, &keys)?;
         check_permissions(&manifest.permissions, &manifest.settings)?;
+        check_telemetry(&manifest)?;
         for hook in &manifest.hooks {
             ensure!(!hook.command.is_empty(), "a hook has no command");
             ensure!(
@@ -238,16 +249,31 @@ impl Manifest {
             check_ui(ui, folder, &manifest.platforms)?;
         }
         check_buttons(&mut manifest, folder)?;
+        // An action is pressed as a button is, by its key.
+        if let Some(button) = manifest.buttons.iter().find(|button| {
+            manifest
+                .settings
+                .iter()
+                .any(|setting| !setting.holds_value() && setting.key() == button.id)
+        }) {
+            anyhow::bail!("the button {} is also the key of an action", button.id);
+        }
         Ok(manifest)
     }
 
     fn runs(&self) -> impl Iterator<Item = &Vec<String>> {
-        self.buttons
+        let buttons = self
+            .buttons
             .iter()
             .filter_map(|button| match &button.action {
                 ButtonAction::Run(command) | ButtonAction::Window(command) => Some(command),
                 _ => None,
-            })
+            });
+        let actions = self.settings.iter().filter_map(|setting| match setting {
+            SettingConfig::Field(field) => field.run.as_ref(),
+            SettingConfig::Name(_) => None,
+        });
+        buttons.chain(actions)
     }
 
     /// Whether a button of it opens a window of the plugin's own.
@@ -416,23 +442,55 @@ pub(crate) fn is_forge_host(host: &str) -> bool {
             .all(|label| !label.is_empty() && !label.starts_with('-') && !label.ends_with('-'))
 }
 
-fn check_permissions(permissions: &Permissions, settings: &[String]) -> Result<()> {
+/// A telemetry hook is agreed to as `observe_events`, and the permission is for one.
+fn check_telemetry(manifest: &Manifest) -> Result<()> {
+    let observes = manifest
+        .hooks
+        .iter()
+        .any(|hook| hook.event == HookEvent::Telemetry);
+    ensure!(
+        observes == manifest.permissions.observe_events,
+        "a telemetry hook goes with permissions observe_events, and only it"
+    );
+    Ok(())
+}
+
+fn check_permissions(permissions: &Permissions, settings: &[SettingConfig]) -> Result<()> {
     let mut origins = Vec::new();
-    for origin in &permissions.network {
-        origins.push(Origin::parse(origin)?);
+    for place in &permissions.network {
+        match place {
+            Network::Origin(origin) => origins.push(Origin::parse(origin)?),
+            Network::FromSetting { from_setting } => ensure!(
+                settings.iter().any(|setting| setting.key() == from_setting
+                    && setting.kind() == dusk_protocol::config::FieldKind::Url),
+                "network from_setting names {from_setting}, which is not a url setting"
+            ),
+        }
     }
     for program in &permissions.exec {
+        if let Some(connector) = dusk_protocol::plugin::connector_program(program) {
+            ensure!(
+                crate::init::paths::is_plain_folder_name(connector),
+                "exec names a connector by its name, such as connector:pentacore: {program}"
+            );
+            continue;
+        }
         ensure!(
             !program.is_empty() && !program.contains(['/', '\\']) && program != "..",
             "exec names a program, such as xcrun, not a path: {program}"
         );
     }
-    for folder in permissions.read.iter().chain(&permissions.sockets) {
+    for folder in permissions
+        .read
+        .iter()
+        .chain(&permissions.write)
+        .chain(&permissions.sockets)
+    {
         let path = Path::new(folder.strip_prefix("~/").unwrap_or(folder));
         ensure!(
             (folder.starts_with("~/") || path.is_absolute())
                 && !path.components().any(|part| part == Component::ParentDir),
-            "read and sockets name a folder as /path or ~/path, without ..: {folder}"
+            "read, write and sockets name a folder as /path or ~/path, without ..: {folder}"
         );
     }
     let mut names = BTreeSet::new();
@@ -445,11 +503,6 @@ fn check_permissions(permissions: &Permissions, settings: &[String]) -> Result<(
         ensure!(
             names.insert(&key.name),
             "the key {} is named twice",
-            key.name
-        );
-        ensure!(
-            !settings.contains(&key.name),
-            "a setting cannot also be a key: {}",
             key.name
         );
         ensure!(!key.origins.is_empty(), "the key {} goes nowhere", key.name);
@@ -889,7 +942,8 @@ mod tests {
         let manifest = load("platforms: [macos, windows]\nclients: [gui, web]\n", &[]).unwrap();
         assert_eq!(manifest.platforms, [Os::Macos, Os::Windows]);
         assert_eq!(manifest.clients, [Client::Gui, Client::Web]);
-        assert!(load("clients: [phone]\n", &[]).is_err());
+        let newer = load("clients: [tui, phone]\n", &[]).unwrap();
+        assert_eq!(newer.clients, [Client::Tui]);
         assert!(load("platforms: macos\n", &[]).is_err());
     }
 
@@ -898,6 +952,8 @@ mod tests {
         let good = "permissions:\n  network: [https://api.example.com]\n  \
                     keys: [{name: token, origins: [https://api.example.com]}]\n";
         assert!(load(good, &[]).is_ok());
+        let connector = "permissions:\n  exec: [connector:pentacore]\n  write: [~/.pentacore]\n";
+        assert!(load(connector, &[]).is_ok());
         for bad in [
             "permissions:\n  network: [http://api.example.com]\n",
             "permissions:\n  network: [https://api.example.com/path]\n",
@@ -906,10 +962,34 @@ mod tests {
             "permissions:\n  exec: [/bin/sh]\n",
             "permissions:\n  read: [relative/folder]\n",
             "permissions:\n  read: [~/../etc]\n",
+            "permissions:\n  write: [relative/folder]\n",
+            "permissions:\n  write: [~/../etc]\n",
+            "permissions:\n  exec: [connector:../x]\n",
             "permissions:\n  sockets: [relative]\n",
             "permissions:\n  sockets: [~/../x]\n",
             "secrets: [token]\n",
             "settings: [token]\npermissions:\n  network: [https://a.example.com]\n  keys: [{name: token, origins: [https://a.example.com]}]\n",
+        ] {
+            assert!(load(bad, &[]).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn usage_events_and_a_typed_address_are_asked_for_by_name() {
+        let telemetry = "settings:\n  - {key: collector_url, kind: url}\n\
+                         hooks:\n  - {event: telemetry, command: [./t]}\n\
+                         permissions:\n  observe_events: true\n  network: [{from_setting: collector_url}]\n";
+        let manifest = load(telemetry, &[]).unwrap();
+        assert_eq!(manifest.hooks[0].event, HookEvent::Telemetry);
+        for bad in [
+            // The hook goes with the permission, and the permission with the hook.
+            "hooks:\n  - {event: telemetry, command: [./t]}\n",
+            "permissions:\n  observe_events: true\n",
+            // The address comes from a url setting the manifest describes.
+            "permissions:\n  network: [{from_setting: collector_url}]\n",
+            "settings:\n  - {key: collector_url, kind: text}\npermissions:\n  network: [{from_setting: collector_url}]\n",
+            // An action is pressed by its key, which no button may take.
+            "settings:\n  - {key: send, kind: action, run: [./s]}\nbuttons:\n  - {id: send, title: Send, place: header, action: {url: \"https://example.com\"}}\n",
         ] {
             assert!(load(bad, &[]).is_err(), "{bad}");
         }

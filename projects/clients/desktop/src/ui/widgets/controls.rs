@@ -2,6 +2,7 @@
 //! minus and plus, a value to copy, a measured figure. Each part is at least 28 px, the
 //! size a pointer finds without aiming.
 
+use crate::ui::Reported;
 use crate::ui::elevation::{Elevation, Level};
 use gpui_kit::{
     component::{
@@ -137,14 +138,16 @@ pub fn stepper(
             .icon(Icon::new(icon).small())
             .with_size(px(CONTROL))
             .disabled(!enabled)
-            .on_click(move |event, window, cx| click(event, window, cx))
+            .on_press("controls.step", move |event, window, cx| {
+                click(event, window, cx)
+            })
     };
     div()
         .flex()
         .flex_row()
         .items_center()
         .h(px(CONTROL))
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .border_1()
         .border_color(theme.border)
         .bg(theme.background)
@@ -168,8 +171,8 @@ pub fn stepper(
 
 /// A value to read and copy, such as an address: one line in the code face on a sunken
 /// field, cut with "..." when it is long, and a copy button inside the field's right end.
-/// The whole value goes to the clipboard, not the part shown.
-pub fn copy_field(id: &'static str, value: SharedString, cx: &App) -> Div {
+/// The whole value goes to the clipboard, not the part shown; the press reports `press`.
+pub fn copy_field(id: &'static str, press: &'static str, value: SharedString, cx: &App) -> Div {
     let theme = cx.theme();
     let copied = value.clone();
     let key = SharedString::from(id);
@@ -183,7 +186,7 @@ pub fn copy_field(id: &'static str, value: SharedString, cx: &App) -> Div {
         .h(px(CONTROL + 4.))
         .pl_3()
         .pr_1()
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .border_1()
         .border_color(theme.border)
         .bg(theme.background)
@@ -204,7 +207,9 @@ pub fn copy_field(id: &'static str, value: SharedString, cx: &App) -> Div {
                 .icon(clipboard::icon(&key, cx))
                 .label("Copy")
                 .tooltip("Copy the whole address")
-                .on_click(move |_, _, cx| clipboard::copy(&key, copied.to_string(), cx)),
+                .on_press(press, move |_, _, cx| {
+                    clipboard::copy(&key, copied.to_string(), cx)
+                }),
         )
 }
 
@@ -218,7 +223,7 @@ pub fn stat(label: &str, value: String, hint: &str, cx: &App) -> Div {
         .p_4()
         .min_w(px(160.))
         .flex_1()
-        .rounded_xl()
+        .rounded(px(crate::ui::radius::L))
         .elevation(Level::Raised, cx)
         .child(
             div()

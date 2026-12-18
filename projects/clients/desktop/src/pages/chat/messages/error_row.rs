@@ -2,6 +2,7 @@
 //! an icon in the danger color to say what kind of row it is. The page stays calm; a red
 //! slab across the column was louder than a call that can simply be sent again.
 
+use crate::ui::Reported;
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName, Sizable,
@@ -40,7 +41,7 @@ pub fn error_row(
         .pl_4()
         .pr_2()
         .py_1p5()
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .overflow_hidden()
         .elevation(Level::Raised, cx)
         .child(
@@ -84,7 +85,10 @@ pub fn error_row(
                 .icon(IconName::Redo2)
                 .label("Send again")
                 .tooltip("Send your last message once more")
-                .on_click(cx.listener(move |ws, _, _, cx| ws.send_again(&thread_id, cx)))
+                .on_press(
+                    "chat.send_again",
+                    cx.listener(move |ws, _, _, cx| ws.send_again(&thread_id, cx)),
+                )
         }))
         .into_any_element()
 }

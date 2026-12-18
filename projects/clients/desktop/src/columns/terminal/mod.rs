@@ -12,6 +12,7 @@ mod keys;
 mod paint;
 mod screen;
 
+use crate::ui::{Reported, motion::divider};
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 use gpui_kit::{
@@ -150,7 +151,7 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
                 .h(px(28.))
                 .pl_3()
                 .pr_1()
-                .rounded_md()
+                .rounded(px(crate::ui::radius::S))
                 .small()
                 .cursor_pointer()
                 .text_color(if chosen { foreground } else { muted })
@@ -162,16 +163,22 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
                         .xsmall()
                         .icon(IconName::Close)
                         .tooltip("Close this terminal")
-                        .on_click(cx.listener(move |ws, _, window, cx| {
-                            cx.stop_propagation();
-                            ws.close_terminal(index, window, cx);
-                        })),
+                        .on_press(
+                            "terminal.close",
+                            cx.listener(move |ws, _, window, cx| {
+                                cx.stop_propagation();
+                                ws.close_terminal(index, window, cx);
+                            }),
+                        ),
                 )
-                .on_click(cx.listener(move |ws, _, window, cx| {
-                    ws.terminal.active = index;
-                    ws.terminal.focus.focus(window, cx);
-                    cx.notify();
-                })),
+                .on_press(
+                    "terminal.tab",
+                    cx.listener(move |ws, _, window, cx| {
+                        ws.terminal.active = index;
+                        ws.terminal.focus.focus(window, cx);
+                        cx.notify();
+                    }),
+                ),
         );
     }
     let bar = div()
@@ -185,7 +192,10 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
                 .small()
                 .icon(IconName::Plus)
                 .tooltip("New terminal")
-                .on_click(cx.listener(|ws, _, window, cx| ws.new_terminal(window, cx))),
+                .on_press(
+                    "terminal.new",
+                    cx.listener(|ws, _, window, cx| ws.new_terminal(window, cx)),
+                ),
         )
         .child(
             Button::new("terminal-hide")
@@ -193,7 +203,10 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
                 .small()
                 .icon(IconName::ChevronDown)
                 .tooltip("Hide the terminal; the shells go on")
-                .on_click(cx.listener(|ws, _, window, cx| ws.toggle_terminal(window, cx))),
+                .on_press(
+                    "terminal.hide",
+                    cx.listener(|ws, _, window, cx| ws.toggle_terminal(window, cx)),
+                ),
         )
         .child(div().w_2());
     let body = match ws.terminal.tabs.get(ws.terminal.active) {
@@ -215,22 +228,28 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
             .flex_col()
             .bg(surface)
             // The edge is the handle: drag it to give the terminal more room or less.
-            .child(
-                div()
+            .child({
+                let watch = divider::watch("terminal-edge", ws.terminal.drag.is_some(), window, cx);
+                let edge = div()
                     .id("terminal-edge")
+                    .relative()
                     .h(px(5.))
                     .flex_none()
                     .border_t_1()
                     .border_color(if focused { accent.opacity(0.5) } else { border })
-                    .cursor_row_resize()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|ws, event: &MouseDownEvent, _, cx| {
-                            ws.terminal.drag = Some((event.position.y, ws.terminal.height));
-                            cx.notify();
-                        }),
-                    ),
-            )
+                    .child(watch.row_line(accent));
+                let pressable = watch.clone();
+                watch.bind(edge, false).on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
+                        if !pressable.pressable(cx) {
+                            return;
+                        }
+                        ws.terminal.drag = Some((event.position.y, ws.terminal.height));
+                        cx.notify();
+                    }),
+                )
+            })
             .child(bar)
             .child(
                 div()

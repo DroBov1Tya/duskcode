@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "duskcode protocol",
-  "x-protocol": 55,
+  "x-protocol": 61,
   "x-oldest": 43,
   "x-roots": ["Hello","Proof","Greeting","RequestFrame","ServerFrame"],
   "$defs": {
@@ -615,7 +615,7 @@
       "type": "object"
     },
     "ApprovalPolicy": {
-      "description": "Ask is the default. Sandbox runs commands without asking, confined to the working\nfolders by the plugin that wraps commands (the Workshop's Sandbox); without one it asks\nas Ask does. Paths outside the folders and the screen are still asked. Full access\nanswers every request with yes. Arbiter hands each request to an agent that decides\nin the user's place. The config folder stays closed either way.",
+      "description": "Ask is the default: commands that only read, or edit inside the project, run unasked.\nSandbox runs commands without asking, confined to the working\nfolders by the plugin that wraps commands (the Workshop's Sandbox); without one it asks\nas Ask does. Paths outside the folders and the screen are still asked. Full access\nanswers every request with yes. Arbiter hands each request to an agent that decides\nin the user's place. The config folder stays closed either way.",
       "enum": [
         "ask",
         "sandbox",
@@ -1533,6 +1533,58 @@
         "dev"
       ],
       "type": "string"
+    },
+    "ChatBranch": {
+      "description": "One branch a chat worked on and what is changed on it: a worktree's branch against\nthe branch it was made from, or the chat's own folder against its last commit.",
+      "properties": {
+        "base": {
+          "description": "The branch a worktree was made from; `None` for the chat's own folder.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "description": "`None` on a detached head.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dir": {
+          "type": "string"
+        },
+        "stat": {
+          "$ref": "#/$defs/DiffStat"
+        }
+      },
+      "required": [
+        "dir",
+        "stat"
+      ],
+      "type": "object"
+    },
+    "ChatChanges": {
+      "description": "What a chat changed: the branches it and its agents worked on, and the pull requests\nthey opened or linked.",
+      "properties": {
+        "branches": {
+          "items": {
+            "$ref": "#/$defs/ChatBranch"
+          },
+          "type": "array"
+        },
+        "pulls": {
+          "items": {
+            "$ref": "#/$defs/ThreadPull"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "branches",
+        "pulls"
+      ],
+      "type": "object"
     },
     "Check": {
       "description": "One check of a pull request; text plain and capped by the core.",
@@ -2980,6 +3032,52 @@
             "CoreStopping"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "FieldKind": {
+      "description": "What a setting holds, and so how a client edits it. Values are text in the config:\n`true` or `false` for a toggle, a number in decimal.",
+      "oneOf": [
+        {
+          "enum": [
+            "text",
+            "number",
+            "toggle"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "url",
+          "description": "An http or https address.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "select": {
+              "properties": {
+                "options": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "options"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "select"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "action",
+          "description": "A button that runs the plugin's program, pressed as a plugin button is\n(`PluginRequest::Press` with the field's key).",
+          "type": "string"
         }
       ]
     },
@@ -4698,6 +4796,26 @@
       ],
       "type": "object"
     },
+    "Incompatibility": {
+      "description": "Why a listing is not compatible with this duskcode, as well as its list tells.",
+      "oneOf": [
+        {
+          "const": "needs_update",
+          "description": "It uses something this duskcode does not know, or asks for a newer one.",
+          "type": "string"
+        },
+        {
+          "const": "outdated",
+          "description": "It uses something this duskcode no longer supports.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "It cannot be read, and nothing says which of the two.",
+          "type": "string"
+        }
+      ]
+    },
     "InstallProgress": {
       "description": "Download byte counts stay available through verification and installation.\nA missing or zero content length does not give a useful percentage.",
       "properties": {
@@ -4872,6 +4990,10 @@
           "description": "A line under the title.",
           "type": "string"
         },
+        "account": {
+          "description": "A `key` kind whose program answers `account`: the core asks it for the balance\nand usage windows when the provider is checked.",
+          "type": "boolean"
+        },
         "api": {
           "$ref": "#/$defs/ProviderKind",
           "description": "The API its server speaks: `openai_compatible` or `responses`."
@@ -4909,6 +5031,23 @@
       ],
       "type": "object"
     },
+    "LinkPreview": {
+      "properties": {
+        "description": {
+          "description": "Its `description` or `og:description`, its spaces folded.",
+          "type": "string"
+        },
+        "title": {
+          "description": "The page's `<title>`, its spaces folded.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "description"
+      ],
+      "type": "object"
+    },
     "ListItem": {
       "properties": {
         "detail": {
@@ -4938,7 +5077,7 @@
         },
         "categories": {
           "default": [],
-          "description": "One to three of `CATEGORIES`; empty when the list gives none.",
+          "description": "Its topics: one to three of `CATEGORIES`, or words this build does not know, shown\nas they are; empty when the list gives none.",
           "items": {
             "type": "string"
           },
@@ -4946,7 +5085,7 @@
         },
         "category": {
           "default": "",
-          "description": "Lower case, `a-z0-9-`; empty when the list gives none.",
+          "description": "Its primary Workshop category, one of `TAXONOMY` or a word this build does not\nknow, which a client files under Other; lower case, `a-z0-9-`; empty when the list\ngives none.",
           "type": "string"
         },
         "clash": {
@@ -4955,7 +5094,7 @@
           "type": "boolean"
         },
         "clients": {
-          "description": "All when empty.",
+          "description": "The clients it is for; all when empty, the desktop app alone for an interface.",
           "items": {
             "$ref": "#/$defs/Client"
           },
@@ -5006,6 +5145,17 @@
             "string",
             "null"
           ]
+        },
+        "incompatible": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Incompatibility"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set when this duskcode cannot read or offer it: shown, never installed or updated.\n`unfit` then carries the same words, so a client before it disables Install too."
         },
         "installed": {
           "description": "The version here, when this source installed it.",
@@ -6468,6 +6618,45 @@
       ],
       "type": "object"
     },
+    "PluginField": {
+      "description": "One setting of a plugin, as its manifest describes it, with the value it has.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "The key under `plugins.<name>.settings`, or the id of an action.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/FieldKind"
+        },
+        "required": {
+          "default": false,
+          "description": "The plugin stays off until it is given.",
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        },
+        "value": {
+          "description": "The value in the config, else the manifest's default; none for an action.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "title",
+        "kind"
+      ],
+      "type": "object"
+    },
     "PluginInfo": {
       "description": "A plugin as `/settings` shows it.",
       "properties": {
@@ -6481,7 +6670,7 @@
         },
         "clients": {
           "default": [],
-          "description": "The clients that can draw its parts; all when empty.",
+          "description": "The clients it is for; all when empty, the desktop app alone for an interface.",
           "items": {
             "$ref": "#/$defs/Client"
           },
@@ -6499,6 +6688,13 @@
         },
         "enabled": {
           "type": "boolean"
+        },
+        "fields": {
+          "description": "The settings its manifest describes, with their values, for its tab under\nSettings, Plugins.",
+          "items": {
+            "$ref": "#/$defs/PluginField"
+          },
+          "type": "array"
         },
         "interface": {
           "description": "The title of the desktop interface it brings, when it brings one; the desktop app\nlists it as a choice in Settings → Appearance → Interface.",
@@ -6563,6 +6759,13 @@
             "type": "array"
           },
           "type": "array"
+        },
+        "title": {
+          "description": "The title clients show for it, such as on its tab, when its manifest gives one.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "version": {
           "type": "string"
@@ -9020,6 +9223,48 @@
           "type": "string"
         },
         {
+          "additionalProperties": false,
+          "description": "A control of the client was used, by its stable id such as `composer.send`\n(`is_control`). The core hands it to the plugins that observe events and drops it\nwhen none does; clients send it only while `Status::ui_events` is on.",
+          "properties": {
+            "Pressed": {
+              "properties": {
+                "control": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "control"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Pressed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The title and description of the web page at `url`, for a link's hover card;\nanswers `Response::LinkPreview`, none while `appearance.link_previews` is off.",
+          "properties": {
+            "LinkPreview": {
+              "properties": {
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "LinkPreview"
+          ],
+          "type": "object"
+        },
+        {
           "const": "Clients",
           "description": "The clients attached to the core now.",
           "type": "string"
@@ -9260,6 +9505,57 @@
           "type": "object"
         }
       ]
+    },
+    "ResolvedPath": {
+      "properties": {
+        "base": {
+          "description": "The chat's folder it was found under; `None` for an absolute or `~/` path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "column": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "line": {
+          "description": "From `:42`, `:42:7` or `#L42`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "looked_in": {
+          "description": "The chat's folders a relative path was looked for in, in order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "path": {
+          "description": "The file or folder in full; `None` when nothing is there.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "written": {
+          "description": "The path as it was written, its line and trailing prose cut.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "written",
+        "looked_in"
+      ],
+      "type": "object"
     },
     "Response": {
       "oneOf": [
@@ -9519,6 +9815,19 @@
           },
           "required": [
             "Pins"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A path written in a thread, as found on disk.",
+          "properties": {
+            "ResolvedPath": {
+              "$ref": "#/$defs/ResolvedPath"
+            }
+          },
+          "required": [
+            "ResolvedPath"
           ],
           "type": "object"
         },
@@ -10172,6 +10481,18 @@
         },
         {
           "additionalProperties": false,
+          "properties": {
+            "ChatChanges": {
+              "$ref": "#/$defs/ChatChanges"
+            }
+          },
+          "required": [
+            "ChatChanges"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "A file read for the editor.",
           "properties": {
             "File": {
@@ -10232,6 +10553,26 @@
           },
           "required": [
             "UsageReport"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A web page's title and description; none when it has neither, cannot be read or\npreviews are off.",
+          "properties": {
+            "LinkPreview": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LinkPreview"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "LinkPreview"
           ],
           "type": "object"
         },
@@ -11720,6 +12061,37 @@
         },
         {
           "additionalProperties": false,
+          "description": "Sets a setting the plugin's manifest describes (`PluginInfo::fields`), or clears it\nback to its default with none; the value must fit the field's kind.",
+          "properties": {
+            "PluginSetting": {
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "plugin": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "plugin",
+                "key"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "PluginSetting"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Kept in memory for this run only, never in the config file.",
           "properties": {
             "PluginSecret": {
@@ -12316,6 +12688,11 @@
           "default": null,
           "description": "The rate limits of the current model's account, when its provider reports them."
         },
+        "link_previews": {
+          "default": true,
+          "description": "Whether the graphical clients show a web link's page title and description under\nthe pointer, which the core fetches (`appearance.link_previews`).",
+          "type": "boolean"
+        },
         "mcp": {
           "items": {
             "$ref": "#/$defs/McpStatus"
@@ -12444,6 +12821,11 @@
           "$ref": "#/$defs/TimeFormat",
           "default": "relative",
           "description": "How the graphical clients write when a message was sent or an answer received\n(`appearance.time_format`)."
+        },
+        "ui_events": {
+          "default": false,
+          "description": "Whether a plugin that is on observes usage events, so clients report the controls\npressed (`Request::Pressed`); off, they report nothing.",
+          "type": "boolean"
         },
         "updated_builtin": {
           "description": "Shipped files this start brought to the build's version.",
@@ -16007,6 +16389,31 @@
             "DismissProposal"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Finds a path written in the thread, such as `src/a.rs:42`, in the folders its\nagents work in; answers with `Response::ResolvedPath`.",
+          "properties": {
+            "ResolvePath": {
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "thread_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "thread_id",
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ResolvePath"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -18037,6 +18444,48 @@
           },
           "required": [
             "FileChanges"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The files the chat and its agents made that are still there, newest first, at\nmost `MAX_FILE_CHANGES`. Answers with `Response::Outputs`.",
+          "properties": {
+            "ChatOutputs": {
+              "properties": {
+                "thread_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "thread_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ChatOutputs"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The branches the chat and its agents worked on with their changes, and their pull\nrequests. Answers with `Response::ChatChanges`.",
+          "properties": {
+            "ChatChanges": {
+              "properties": {
+                "thread_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "thread_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ChatChanges"
           ],
           "type": "object"
         },

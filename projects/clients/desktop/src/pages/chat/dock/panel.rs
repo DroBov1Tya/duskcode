@@ -2,7 +2,7 @@
 //! on top of the box. The band shows where the chat works on the left and the plan's
 //! limits on the right. Open or closed is the window's, never the core's.
 
-use crate::ui::elevation::{Elevation, Level};
+use crate::ui::Reported;
 use crate::ui::press::Press;
 use gpui_kit::{
     component::{ActiveTheme, Icon, IconName, Sizable},
@@ -78,7 +78,10 @@ pub fn tab(
                 ws.toggle_panel(cx);
             }
         }))
-        .on_click(cx.listener(|ws, _, _, cx| ws.toggle_panel(cx)));
+        .on_press(
+            "chat.fold_panel",
+            cx.listener(|ws, _, _, cx| ws.toggle_panel(cx)),
+        );
     let shown = open || focused || ws.dock.box_hovered;
     let seen = ws.dock.tab_seen;
     // A new name each way, so the slide plays when the state turns and only then. Only
@@ -135,11 +138,12 @@ pub fn panel(
         .gap_2()
         .px_3()
         .py_1()
-        .rounded_t_2xl()
-        .elevation(Level::Raised, cx)
+        .rounded_t(px(crate::ui::radius::XL))
+        .relative()
+        .border_1()
         .border_b_0()
-        .border_color(border)
-        .bg(surface(cx))
+        .border_color(transparent_black())
+        .child(crate::ui::smooth::Shape::Panel.surface(surface(cx), surface(cx).blend(border)))
         .child(folder(ws, cx))
         .child(div().flex_1())
         .children(ring::limits(ws, RING, window, cx));
@@ -167,7 +171,7 @@ fn folder(ws: &Workspace, cx: &mut Context<Workspace>) -> Stateful<Div> {
         .gap_1()
         .min_w_0()
         .px_1()
-        .rounded_md()
+        .rounded(px(crate::ui::radius::S))
         .cursor_pointer()
         .hover(move |link| link.bg(raised))
         .press(raised, cx)
@@ -183,7 +187,10 @@ fn folder(ws: &Workspace, cx: &mut Context<Workspace>) -> Stateful<Div> {
         .tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
-        .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&dir)))
+        .on_press(
+            "chat.open_folder",
+            cx.listener(move |_, _, _, cx| cx.open_with_system(&dir)),
+        )
 }
 
 impl Workspace {

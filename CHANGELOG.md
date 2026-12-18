@@ -6,6 +6,146 @@ branches after end-to-end testing. Entries of unreleased changes live in `change
 
 ## Unreleased
 
+## 0.81.0 - 2026-12-18
+
+### Added
+
+- A chat's background work in one list: the desktop app's right column has a Background tasks module (the Jobs module before) and the browser client a Background tab with the chat's background commands and its subagents and team members, each with its kind, name, a live clock and a Stop button. A command unfolds to its command and output, an agent opens its chat. Under them a quiet line says how many finished and failed and unfolds to the finished ones with how each ended and how long it ran; the module's header says the same while it is folded. The terminal's Background section adds the same finished and failed line under the running jobs.
+
+- What a chat handed over and changed, in the desktop app's right column and the browser client's side column. Outputs lists the files the chat and its agents created that are still there and the pictures it showed, newest first, by name and folder; a click opens one as a link to it would and a right click offers Open, Copy path, Show in Finder and Delete. Changes lists each branch the chat and its agents work on, its worktree's branch against the branch it was made from or the chat's own folder against its last commit, with the lines added and removed and the files, and the pull requests they opened or linked; the chat's folder opens the review of its changes. Each module's header sums it up, such as "+177 −50 · 2 pull requests". The repository module that was called Changes is now called Git. New `work.chat_outputs` and `work.chat_changes` requests (protocol 60).
+
+- The message box now continues Markdown lists as you type, in the desktop, browser and terminal chats. Shift+Enter at the end of a numbered, bulleted or task item (`1. `, `- `, `- [ ] `) starts the next item with the same indentation, and an ordered item inserted in the middle renumbers the ones after it; on an empty item it ends the list instead. Backspace right after a marker removes the whole marker, and Tab and Shift+Tab on a list line move the item a level in or out. Nothing happens inside a code fence, and pasted text is left as it is.
+
+- Hovering a web link in chat shows a small card with the site, an Open button, and the page's title and description as text, read by the core (public addresses only, no cookies, a few seconds and 256 KiB at most, kept for an hour); Settings, Appearance, "Show link previews on hover" turns it off. Hovering a link to a local file or folder shows its full path. Desktop and web apps.
+
+- A plugin's manifest can give a `title`, shown on its tab in Settings, Plugins and in the `/plugins` list instead of its id, in the desktop, browser and terminal apps. Protocol 57.
+
+- Plugins can observe usage for a team's own telemetry: with a `telemetry` hook and the `observe_events` permission a plugin gets batches of events (controls pressed by a stable id such as `composer.send`, sessions, turns with duration, tokens, cost and model, tool calls, errors by kind, approvals, installs, settings changed by key), never text, files or paths, and nothing is collected while no such plugin is on. A plugin's manifest can describe its settings (text, url, number, toggle, select and action buttons), which get a tab of their own under Settings, Plugins in the desktop and web apps and `e key=value` in the terminal's /plugins; `network: [{from_setting: collector_url}]` lets it reach the address the user types there. Protocol 56.
+
+- The Workshop is one page in every client: search, kind tabs (All, Plugins, Interfaces, Connectors, Skills, Agents), filters and order (Most installed, Recently updated, New, Name; Verified only, Installed, Compatible only), and a rail of categories with counts. Its landing shows your installed items with their state and a menu (details, settings, update, turn on or off, remove), then Most used, New, Recently updated and one section per category, each opening whole; a listing's page shows its categories and more of its category. A category this version does not know is shown under Other instead of marking the item not compatible.
+
+- Desktop: a chat opened again after a turn finished while it was not shown has a "New" line above that turn's final answer; the line goes when the chat is left.
+
+- A plugin can ask to write in a folder outside its own, `write: [~/.pentacore]` beside `read`, shown as "write in ~/.pentacore" when it is switched on, and to run the program of an installed release connector, `exec: [connector:pentacore]`, shown as "run the pentacore connector's program". The Workshop's PentaCore plugin uses both to show what the memory holds and to clear it. An update that asks for either stays off until it is switched on again.
+
+- A call to an MCP server's tool carries a small tag with the server's name in the chat's steps and on the live line, and shows the tool's own name (`remember`, not `pentacore__remember`); the browser shows the same tag, the terminal a dim `mcp:<server>` before the step.
+
+- The terminal's Workshop opens with `/workshop` or F4, switches an installed plugin, connector, skill or agent on or off with Ctrl+E (shown as "off" on its row), takes clicks and the wheel, and Esc closes it unless it was opened from `/plugins`.
+
+### Changed
+
+- In the desktop message box, Down on the last line moves the caret to the end of the text and Up on the first line to its start, as in a macOS text field.
+
+- Every dependency is on its latest release (jsonschema 0.66, similar 3, serde-saphyr 3, ratatui-image 12, nix 0.32, getrandom 0.4, sqlx 0.9.1 among them); the bundled SQLite now has the fix for RUSTSEC-2026-0459.
+
+- The repositories moved to the Dusk-Theory organization: duskcode checks for updates at `Dusk-Theory/duskcode`, reads the Workshop at `https://dusk-theory.github.io/duskcode-workshop/index.json`, and links to the new addresses. A Workshop mirror saved under `https://drobov1tya.github.io/` is read at `https://dusk-theory.github.io/`, and entries by `Dusk-Theory` are Official. The fallback to the old `duskcode-plugins` list address, which no longer answers, is gone.
+
+- In Ask mode a shell command that only reads (`cat`, `ls`, `grep`, `rg`, `find`, `sed -n`, `git status`, `log`, `diff` and the like) or edits files inside the project (`sed -i`, a heredoc or `>` into a file, `tee`, `mkdir`, `touch`, `cp`, `mv`) runs without asking, as the file tools did. Every command of a pipeline or `&&` chain must be one of these and every path must stay in the project or the chat's folder; anything else, `rm`, scripts, interpreters, substitutions and writes into `.git` included, still asks. Full access now asks nothing outside the project either: typing into a terminal elsewhere and merging an agent's branch into yours no longer ask; only settings changes still do.
+
+- The agent works with files through the shell by default: `read_file`, `search_files`, `edit_file`, `write_file` and `changes` are off until you switch them on under Customize, Tools (or `tools:` in the config). A choice you already saved stays as it is. PLAN and TEAM keep their read tools, and an agent whose definition names a file tool still has it.
+
+- In Full access a team that ends no longer asks "Merge team branch into …?": its branch is merged into yours at once, as a yes would. A merge that cannot go (another branch checked out, uncommitted changes, a conflict) keeps the team branch and says why, as after a yes; other modes still ask.
+- One Changes module in the desktop app's right column: it lists the files the chat changed in its folder, each with its added and removed lines, then the branches its agents work on and its pull requests, and its header sums the files and lines. A click on a file opens the full view of the changes on that file, and "View all changes" opens it as a whole, also when nothing changed. The separate Git module is gone: its branch, pull requests, branches to switch to and worktrees moved to the full view, beside the changed files, the diff and the commit box.
+
+- Chat text in the desktop app now fades out behind the message box: the transcript runs on under the box and what stands with it, so nothing cuts it off at an edge of its own above the box's rounded corners.
+
+- Chat text in the desktop app reads down to just above the message box: the fade at the transcript's foot is a few pixels high, and the room kept for the panel tab no longer pushes it up.
+
+- Rounded corners are drawn a little larger, about a fifth above the nominal 6, 8, 12 and 16 px, so the circular corners of the desktop app and of the browser client read as close as a circle can to the continuous corners of the design; where the browser draws real continuous corners it keeps the nominal sizes. Cards, menus, windows, rows, buttons, fields, chips, message boxes, code blocks and pictures all follow the one scale.
+
+- Rounded corners follow one scale (6, 8, 12 and 16 px) in the desktop app and the browser, and a shape inside another keeps its corners concentric with it. Browsers that draw continuous corners give the message box, windows, cards and buttons smooth squircle corners.
+
+- The drag edges of the sidebar, the right column, the terminal and the bottom plugin dock now light and take the resize cursor only after the pointer has rested on them for 0.4 s, so sweeping across the window no longer flashes them or starts a resize by a stray press. They fade in over 120 ms, and a drag in progress keeps the edge lit wherever the pointer goes.
+
+- Pictures the agent showed with the picture tool are also attached under the turn's final answer, in order and each once, so the folded steps hide none of them; Save As and Copy Image work there too. In the desktop and web apps.
+
+- In desktop chat, a link lights softly under the pointer and goes out the same way, over about 140 ms, instead of switching at once; web links and links to files and folders alike.
+
+- NanoGPT's balance and subscription windows moved out of the core into the Workshop plugin `nanogpt`. A provider plugin can now read a provider's account for a key kind (`account: true`, the `account` call): its balance and usage windows, with what was used of how much, show where a provider's balance and limits always did. The provider's key is lent to the plugin's broker for that call and put into its requests to the provider's own origin only; the plugin never sees it. A NanoGPT provider already saved keeps its key, models and settings and keeps working as an OpenAI-compatible one; a one-time note points to the plugin, and once it is installed the saved provider's balance and limits come back without connecting again.
+
+- Every button, row, tab and fold answers a press with a short animation: in the desktop app it dents on the frame it is pressed, stands long enough to be seen however quick the click and lets go over 140 ms; in the browser it sinks a little and dims, and eases back on release. Both follow the system's reduced-motion setting.
+
+- Every request carries fewer tokens: the system prompts no longer repeat what the tools' own descriptions say about them (about 500 fewer per request in a chat and 550 in an agent), and rules that belonged to one tool, such as how to keep the project graph current or what a brief to an agent holds, now travel with that tool, so a mode or a setting without the tool no longer mentions it. No change in behaviour is intended.
+
+- The README opens with a tour of the desktop app and fresh screenshots of the chat, subagents, the Workshop and Changes; the install command moved into its own Install section below them.
+
+- More of the interface moves in instead of appearing: in the desktop app the error banner and the To the newest message button fade in and out, the plan and goal strips, queued messages and a thought's or goal's unfolded text slide in, and the message box's menus fade in; in the browser the shade under a window, sheets, strips, an approval, a tab's page and the side columns come in with a short fade or slide.
+
+- Right arrow now takes in the suggested next message like Tab does, in the desktop, browser and terminal chats: over an empty message box with a suggestion showing it fills the box in; anywhere else it moves the caret as before. The hint beside the suggestion reads "Tab / →".
+
+- Text scrolled up out of a chat now dissolves into the page under the top instead of being cut at a hard line, in the desktop app (chat and subagent chat) and in the browser client; the fade is there only while something is scrolled above.
+
+- When a turn ends on its answer, what it did and said on the way folds into the "Worked for" line in a short motion instead of in one frame: its height runs down to the line as it fades, the line comes in at the end, and at the end of the chat the answer stays where it is while what is above slides down. A reader scrolled up into that history keeps it open until they go back to the end of the chat or scroll it out of sight; out of sight it folds at once with nothing on screen moving. Opening and folding the line by hand uses the same motion, a very tall history fades and is then set instead of running, and with reduced motion it folds at once. Desktop app and browser client.
+
+- A finished turn folds the way to its final answer (steps, thinking and the words said on the way) into one "Worked for …" line at the left above the answer, with its tokens and cost; a click unfolds the whole history in order. A turn under way shows everything as before, and one that ends without an answer keeps its steps with a plain "Worked for" line under them. In the desktop and web apps.
+
+- Unfolded "Worked for" sets what the agent said on its way apart from its steps: its words read as the chat's own text, and each run of steps between them stands on a quieter rail of its own under a line that counts them, in the desktop app and the browser.
+
+- Listings made by Dusk Code's maintainers are shown as Verified with the check-mark seal, like every other signed listing, instead of Official; the official source is shown as Dusk Code Workshop.
+
+- Each client lists only the plugins made for it: a plugin's `clients` (`gui`, `tui`, `web`) now narrows the Workshop and the installed plugins in the desktop app, the terminal and the browser, a plugin that leaves it out and brings a desktop interface counts as desktop-only, and a client name this version does not know no longer stops a plugin from loading.
+
+- Desktop: while the sidebar lists chats as Recent, a new chat, temporary ones included, starts outside every project and works in the workspace folder; By project keeps starting them in the selected project.
+
+- Checking one provider in Settings now reloads its models, balance and limits as well as its status, so the model menus list what it offers now. The browser's provider rows get the same Check button, with a checking state and the answer.
+
+- Desktop: Dusk Dark has a graphite background and brighter text. Sent messages have a stronger tint and continuous corners, and the composer keeps a soft focus glow. A sunset marks new chats. The jump to the newest message sits beside the text, leaving code and messages clear for selection.
+
+- Desktop and terminal: the header sky settles while a question or approval needs your attention. The terminal highlights sent messages and shows the model and context usage when the sidebar is hidden and space allows.
+
+### Fixed
+
+- On macOS the desktop window no longer freezes or stops drawing after its display sleeps, wakes or is reconnected (the window toolkit is updated to gpui-kit 0.13), and errors of its renderer are now written to the log.
+
+- In the desktop app, files and pictures dragged in from Finder attach to the message again when dropped anywhere over the chat, the message box included, and after typing; the chat tints while they are over it. In the browser, pictures can be dropped anywhere on the message box, not only on its text.
+
+- A long link in a chat message or answer wraps inside the message, breaking mid-word when it must, instead of running past its right edge. It still opens on a click and copies whole.
+
+- "Send now" while the context is being compacted no longer loses the message until the next one: it stops the compaction as it stops a turn, shows in the chat at once and is answered next.
+
+- Desktop: a sent message whose words wrap no longer runs under the rows after it. Its bubble took its width from its words, and the text view laid wrapping words out at another width than it painted them at, so the message was drawn taller than its place in the chat and the Thinking line and the start of the answer stood over its last lines. A message whose lines do not all fit now takes the full width of a sent message. Links in chat text are now always words of the text that wrap like the rest, so a link no longer runs past the edge of a message or an answer; where a link goes (a file's full path, a page's site, title and description) shows in a tooltip under the pointer, now for every link. A bare address becomes a pull request's chip only when it has the shape of one.
+- In the desktop Workshop, cards on the New and Recently updated shelves open on a click and their Install button works again: a plugin shown on several shelves no longer shares one card state between them.
+
+- A file an agent names in a chat, such as `src/lib.rs:3`, now opens from the folder that chat works in (its worktree, its project, its agents' worktrees, then its own folder) instead of the project picked in the sidebar or the home folder; the core finds the path, so the click and the full path under the pointer agree, `#L10`, `:line:col`, `./`, Windows separators and a repeated project name are understood, and a missing file says "File not found: <path> (looked in <folders>)".
+
+- The play button beside the notification sound in Settings is no longer cut off.
+
+- Clicking the eye beside a hidden key or token in the desktop chat no longer sets the text selecting as if the mouse were held down: a press on a control drawn inside selectable text starts no selection, and a selection always ends when the button comes up.
+
+- Folding a project in the desktop sidebar is smooth and matches unfolding: its chats shrink and fade together inside the project, and the rows below close up as they go, with no jump or flash at the end.
+
+- In the desktop app, the text of a step (its arguments and answer), of a thought and of the other plain rows in a turn shows the text cursor under the pointer, and its selection highlight follows the pointer while the mouse button is down, as an answer's text does, instead of appearing only once the button comes up.
+
+- A plugin's `telemetry` hook now runs once a minute with an empty `events` list while the app is idle, so its own send interval and retries no longer stall, and on quit the core waits up to five seconds for the hook to finish so the last batch is sent then and not at the next start.
+
+- The `plugin.install` and `plugin.remove` usage events sent to a plugin's `telemetry` hook name the plugin in a field called `plugin`; `name` is always the event's own name, as it was meant to be, and no longer replaced by the plugin's id.
+
+- One Workshop item that this version of Dusk Code cannot read no longer hides the whole catalog. It is shown muted with a "Not compatible" badge, says whether Dusk Code needs an update or the plugin is outdated, and cannot be installed or updated to. Unknown fields in the list are ignored, and an item may name the oldest Dusk Code it needs with `min_dusk`.
+
+- A message's tooltip, such as Fork from here, no longer stays on screen after the chat scrolled or grew under a resting pointer and the pointer then moved away. The tools under a sent message and the Unpin button of the pins list now fade out instead of being hidden, as an answer's tools already did, so their buttons still notice the pointer leaving.
+
+- The live line of a running turn says again what its step does in the model's words: the description of the call that runs or is being written ("Run the cache tests with their output"), the same line the step's own row shows, with the kind still told by its mark. Thinking, and a call without a description, keep the fixed words (Thinking, Running a command). Since 0.79.2 the line said only the kind of the step. On the desktop this is the heading of the folded running turn and an agent's line in the agents window and its chat; in the browser the working row; in the terminal the status line and the live step.
+
+- The locked serde, serde_core and serde_derive move from 1.0.229, which was withdrawn from crates.io, to 1.0.230.
+
+- The category chips of the Workshop rail (All, Interfaces, Providers, ...) draw their label and count centred in the pill; the text sat low because of a top padding and a baseline alignment between the label and its smaller count.
+
+- Desktop app: a Workshop listing shown in several sections of the landing (Most used, New, Recently updated, a category) no longer lights up in all of them when one row is pressed, and a click on its row in any section opens its details, not only in Most used.
+
+- Clearing a goal while it runs (the Clear button or `/goal clear`) now stops the running turn and removes the goal at once, instead of letting the turn finish first.
+
+- The pulsing dot of a running step or turn is exactly in the middle of the ring that goes out from it, on any screen scale and wherever the row falls.
+
+- A model picked from the list now shows its real context window at once: the switch takes the catalogue the picker just read instead of asking the provider again, and the windows providers report are kept on disk, so a model seen before is right from the start instead of showing 128k until its provider answers.
+
+- The chat search no longer filters the sidebar: it narrows only the results in its own window, and every chat stays listed in the sidebar while searching.
+
+- Changing a setting while the model lists load, such as the context window on the Models page, no longer waits behind the providers: the core asks them beside its request loop, and the desktop shows the new choice at once.
+
+- Desktop: selecting text in sent messages and answers now includes the first letter of a wrapped line.
+
+- Desktop: sent messages with tab-indented list items or Markdown tables without outside pipes take their full width before layout. Long lines stop being measured as soon as they wrap.
+
 ## 0.80.0 - 2026-12-07
 
 The first full release since 0.79.0: it also carries everything in the 0.79.1 and

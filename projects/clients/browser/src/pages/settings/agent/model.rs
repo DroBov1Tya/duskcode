@@ -9,7 +9,7 @@ use crate::{
 };
 use dusk_protocol::config::{RESERVED_NAME_WARNING, SettingRow, is_reserved_name};
 use dusk_protocol::{
-    client::{Answer, Command, SettingsRequest},
+    client::{Answer, Command, ProviderTarget, SettingsRequest},
     config::{ContextPolicy, ContextPreset, is_model_name},
     model::{Effort, ProviderStatus, RateLimits, chats_moved_note},
 };
@@ -26,9 +26,43 @@ pub fn ModelPage() -> impl IntoView {
     let chat_id = StoredValue::new(app.model_chat.get_untracked());
     app.model_chat.set(None);
     let chat = chat_id.get_value().and_then(|id| app.chat(&id));
-    let providers = RwSignal::new(Vec::new());
+    let providers = RwSignal::new(Vec::<ProviderStatus>::new());
     let current = RwSignal::new(None::<String>);
     let busy = RwSignal::new(false);
+    // The providers whose connection is being checked now, each on its own.
+    let checking = RwSignal::new(Vec::<String>::new());
+    // Asks one saved provider whether it answers; its row takes what it answered.
+    let check = move |name: String| {
+        checking.update(|names| names.push(name.clone()));
+        leptos::task::spawn_local(async move {
+            let target = ProviderTarget::Saved { name: name.clone() };
+            let found = api::check_provider(target).await;
+            checking.update(|names| names.retain(|n| *n != name));
+            match found {
+                Ok(status) => {
+                    // A failure shows in its row; a success says so here.
+                    if let Ok(models) = &status.models {
+                        app.tell(format!(
+                            "{name} is connected: {}",
+                            dusk_protocol::thread::plural(models.len(), "model")
+                        ));
+                    }
+                    providers.update(|list| {
+                        if let Some(slot) = list.iter_mut().find(|p| p.name == name) {
+                            *slot = status;
+                        }
+                    });
+                }
+                Err(error) => {
+                    providers.update(|list| {
+                        if let Some(slot) = list.iter_mut().find(|p| p.name == name) {
+                            slot.models = Err(error);
+                        }
+                    });
+                }
+            }
+        });
+    };
     // Filters the models below by model or provider name.
     let query = RwSignal::new(String::new());
     let load = move || {
@@ -116,7 +150,7 @@ pub fn ModelPage() -> impl IntoView {
                 <input class="wide" placeholder="provider/model" aria-label="Model by name"
                     prop:value=move || typed.get() on:input=move |ev| typed.set(event_target_value(&ev))
                     on:keydown=move |ev| if ev.key() == "Enter" { use_typed() } />
-                <button class="ghost" disabled=move || typed_reserved(&typed.get()) on:click=move |_| use_typed()>"Use"</button>
+                <button class="ghost" disabled=move || typed_reserved(&typed.get()) data-ui="settings.use_model" on:click=move |_| use_typed()>"Use"</button>
             </Setting>
             <Show when=move || typed_reserved(&typed.get())><p class="error">{RESERVED_NAME_WARNING}</p></Show>
         </Section>
@@ -141,6 +175,8 @@ pub fn ModelPage() -> impl IntoView {
                 let switched = name.clone();
                 let enabled = provider.enabled;
                 let named = name.clone();
+                let (checked, asked) = (name.clone(), name.clone());
+                let running = Signal::derive(move || checking.with(|names| names.contains(&asked)));
                 let health = move || app.status.with(|status| {
                     let found = status.as_ref()?.provider_health.iter().find(|h| h.name == named)?;
                     Some(found.calls.text(now_ms()))
@@ -153,7 +189,16 @@ pub fn ModelPage() -> impl IntoView {
                             {move || health().map(|text| view! { <span class="muted">{text}</span> })}
                             <span class="grow"></span>
                             <span class="provider-actions">
-                            <button class="ghost" on:click=move |_| {
+                            <Show when=move || enabled>
+                                <button class="ghost" data-ui="settings.check_provider" title="Check the connection now and reload its models"
+                                    disabled=running on:click={
+                                        let checked = checked.clone();
+                                        move |_| check(checked.clone())
+                                    }>
+                                    {move || if running.get() { "Checking\u{2026}" } else { "Check" }}
+                                </button>
+                            </Show>
+                            <button class="ghost" data-ui="settings.toggle_provider" on:click=move |_| {
                                 let name = switched.clone();
                                 if !enabled {
                                     return run(api::set(SettingsRequest::ProviderEnabled { name, enabled: true }), move |()| load());
@@ -167,7 +212,7 @@ pub fn ModelPage() -> impl IntoView {
                                     }
                                 });
                             }>{if enabled { "Turn off" } else { "Turn on" }}</button>
-                            <button class="ghost danger" on:click=move |_| {
+                            <button class="ghost danger" data-ui="settings.remove_provider" on:click=move |_| {
                                 let name = removing.clone();
                                 run(api::provider_chats(name.clone()), move |chats| {
                                     let text = match chats_moved_note(&name, &chats) {
@@ -219,8 +264,8 @@ pub fn ModelPage() -> impl IntoView {
                                 <div class="model-bulk">
                                     <span class="muted">"Offered in the model menus"</span>
                                     <span class="grow"></span>
-                                    <button class="ghost" on:click=move |_| set_all(false)>{format!("Show {what}")}</button>
-                                    <button class="ghost" on:click=move |_| hide_all(true)>{format!("Hide {what}")}</button>
+                                    <button class="ghost" data-ui="settings.show_models" on:click=move |_| set_all(false)>{format!("Show {what}")}</button>
+                                    <button class="ghost" data-ui="settings.hide_models" on:click=move |_| hide_all(true)>{format!("Hide {what}")}</button>
                                 </div>
                             });
                             let rows = models.iter().map(|model| {
@@ -231,7 +276,7 @@ pub fn ModelPage() -> impl IntoView {
                                 let (owner, id) = (provider.name.clone(), model.id.clone());
                                 view! {
                                     <div class="model-row" class:hidden=!shown>
-                                        <button class="model" class:active=active on:click=move |_| {
+                                        <button class="model" class:active=active data-ui="settings.pick_model" on:click=move |_| {
                                             let pick = pick.clone();
                                             let thread_id = chat_id.get_value();
                                             run(api::command(Command::Model { name: Some(pick), thread_id }), move |_| load());
@@ -396,7 +441,7 @@ pub fn ContextPicker() -> impl IntoView {
                         "Escape" => typed.set(None),
                         _ => {}
                     } />
-                <button class="ghost" on:click=move |_| save_typed()>"Save"</button>
+                <button class="ghost" data-ui="settings.save_context" on:click=move |_| save_typed()>"Save"</button>
             })}
             <select aria-label="Context size" prop:value=selected on:change=pick>
                 <option value="auto" selected=move || selected() == "auto">"Auto (the model's window)"</option>
@@ -404,7 +449,7 @@ pub fn ContextPicker() -> impl IntoView {
                 <option value="manual" selected=move || selected() == "manual">{manual_label}</option>
             </select>
             {move || (typed.get().is_none() && matches!(current(), Some(ContextPolicy::Manual(_)))).then(|| view! {
-                <button class="ghost" title="Change the number of tokens" on:click=move |_| {
+                <button class="ghost" title="Change the number of tokens" data-ui="settings.edit_context" on:click=move |_| {
                     if let Some(ContextPolicy::Manual(tokens)) = current() {
                         typed.set(Some(tokens.to_string()));
                     }

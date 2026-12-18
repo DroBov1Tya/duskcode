@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::{
     BoxFuture,
+    config::ApprovalPolicy,
     terminal::{Shown, Terminals},
     tools::{
         Place, Tool, ToolContext, ToolKind, approvals::Request, schema, schema::parse_arguments,
@@ -297,7 +298,7 @@ fn place(shown: &Shown, context: &ToolContext) -> Place {
 }
 
 /// Asks the user to allow `input` into the terminal: as the mode says inside the
-/// project, every time outside it. Nobody to ask is a no.
+/// project, every time outside it but in full access. Nobody to ask is a no.
 async fn approve(context: &ToolContext, shown: &Shown, input: &str) -> anyhow::Result<()> {
     let Some(approvals) = &context.approvals else {
         bail!("typing into a terminal needs the user's approval, and no one can answer here");
@@ -307,13 +308,14 @@ async fn approve(context: &ToolContext, shown: &Shown, input: &str) -> anyhow::R
         input: input.to_owned(),
     };
     let progress = context.progress.clone();
+    let policy = context.approvals_policy().await;
     match place(shown, context) {
         Place::Inside => {
-            let policy = context.approvals_policy().await;
             approvals
                 .ask(&context.thread_id, request, progress, policy)
                 .await
         }
+        Place::Outside if policy == ApprovalPolicy::FullAccess => Ok(()),
         Place::Outside => {
             approvals
                 .ask_always(&context.thread_id, request, progress)

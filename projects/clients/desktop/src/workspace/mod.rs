@@ -68,28 +68,34 @@ pub enum Right {
     /// The team that runs the shown chat's plan, in rows.
     Team,
     Screenshots,
-    Git,
     Files,
     /// The files the shown chat's commands changed.
     Touched,
     Plan,
     Todo,
+    /// The files the shown chat created and the pictures it showed.
+    Outputs,
+    /// What the shown chat changed, file by file; it opens the full review of the
+    /// changes with the repository's branch, commit and push.
+    Changes,
+    /// Everything the shown chat runs in the background.
     Jobs,
     /// The files and pastes attached to the shown chat.
     Sources,
 }
 
 impl Right {
-    pub const ALL: [Right; 11] = [
+    pub const ALL: [Right; 12] = [
         Right::Arbiter,
         Right::Overview,
         Right::Team,
         Right::Screenshots,
-        Right::Git,
         Right::Files,
         Right::Touched,
         Right::Plan,
         Right::Todo,
+        Right::Outputs,
+        Right::Changes,
         Right::Jobs,
         Right::Sources,
     ];
@@ -101,11 +107,12 @@ impl Right {
             Self::Overview => "overview",
             Self::Team => "team",
             Self::Screenshots => "screenshots",
-            Self::Git => "git",
             Self::Files => "files",
             Self::Touched => "touched",
             Self::Plan => "plan",
             Self::Todo => "todo",
+            Self::Outputs => "outputs",
+            Self::Changes => "changes",
             Self::Jobs => "jobs",
             Self::Sources => "sources",
         }
@@ -117,10 +124,8 @@ impl Right {
             Right::Arbiter,
             Right::Overview,
             Right::Screenshots,
-            Right::Git,
             Right::Files,
             Right::Touched,
-            Right::Jobs,
             Right::Sources,
         ]
         .into_iter()
@@ -324,7 +329,13 @@ pub struct Workspace {
     /// The parts plugins add, and the docks they are open in.
     pub plugins: crate::plugins::Plugins,
     pub jobs: Vec<JobInfo>,
-    /// The job unfolded in the Jobs list, and what it printed as last read.
+    /// The files the shown chat created, as the core lists them.
+    pub chat_outputs: Vec<OutputFile>,
+    /// What the shown chat changed; `None` until the core answers.
+    pub chat_changes: Option<dusk_protocol::project::ChatChanges>,
+    /// The files changed in the shown chat's own folder, with their lines.
+    pub chat_files: Vec<dusk_protocol::project::FileDiff>,
+    /// The job unfolded in the Background tasks list, and what it printed as last read.
     pub job_open: Option<(String, Option<String>)>,
     /// The shown chat's sources, as the core lists them.
     pub sources: Vec<dusk_protocol::thread::Source>,
@@ -383,8 +394,9 @@ pub struct Workspace {
     /// The sent messages of the chat `rows_key` names, by transcript row and item. Read
     /// through `sent_messages`, which gives none while another chat or none is shown.
     pub sent_rows: Vec<(usize, usize)>,
-    /// What `rows` were built from: the chat, its shape and whether a turn ran.
-    pub rows_key: Option<(String, u64, bool)>,
+    /// What `rows` were built from: the chat, its shape, whether a turn ran and the turn
+    /// whose way is held open.
+    pub rows_key: Option<(String, u64, bool, Option<usize>)>,
     pub navigator_open: bool,
     /// Fields for the settings a plugin lacks, in its detail window.
     pub secret_inputs: Vec<(String, Entity<InputState>)>,
@@ -430,8 +442,14 @@ pub struct Workspace {
     pub texts: crate::pages::chat::messages::Texts,
     /// The rows above the reader already drawn out of sight, so they scroll in made.
     pub warm: crate::pages::chat::messages::Warm,
+    /// A finished turn's way folding or opening in the shown chat, frame by frame.
+    pub fold_motion: Option<crate::pages::chat::messages::FoldMotion>,
+    /// A turn whose way the reader was reading when it ended: open until they leave it.
+    pub held_fold: Option<crate::pages::chat::messages::HeldFold>,
     /// A row changed height, as when folded: measure every row again.
     pub measure_again: bool,
+    /// Where each chat left stood, and the "New" line of the chat shown again.
+    pub away: crate::pages::chat::away::Away,
     /// Proposed sessions whose whole brief is shown, by chat and call.
     pub briefs_open: HashSet<(String, String)>,
     /// How wide the transcript's rows are drawn, for blocks that set their columns by it.

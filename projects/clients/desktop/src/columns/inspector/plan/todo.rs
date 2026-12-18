@@ -1,6 +1,7 @@
 //! The shown chat's task board, as its agents keep it: each task a card with how far it
 //! is, and its items down a line, the one being worked on lit.
 
+use crate::ui::Reported;
 use crate::ui::Type;
 use crate::ui::press::Press;
 use std::time::Duration;
@@ -60,7 +61,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
         .gap_1()
         .px_1()
         .h(px(24.))
-        .rounded_md()
+        .rounded(px(crate::ui::radius::S))
         .cursor_pointer()
         .hover(|head| head.bg(cx.theme().list_hover))
         .press(cx.theme().list_hover, cx)
@@ -75,10 +76,13 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
             muted,
         ))
         .child(format!("Done ({})", over.len()))
-        .on_click(cx.listener(|ws, _, _, cx| {
-            ws.todo_done_open = !ws.todo_done_open;
-            cx.notify();
-        }));
+        .on_press(
+            "inspector.fold_done",
+            cx.listener(|ws, _, _, cx| {
+                ws.todo_done_open = !ws.todo_done_open;
+                cx.notify();
+            }),
+        );
     column = column.child(head);
     if shown {
         for task in over {
@@ -117,7 +121,7 @@ fn card(task: &Task, cx: &mut Context<Workspace>) -> Div {
         .absolute()
         .top_1()
         .right_1()
-        .rounded_md()
+        .rounded(px(crate::ui::radius::S))
         .bg(card_bg)
         .invisible()
         .group_hover(group.clone(), |corner| corner.visible())
@@ -127,7 +131,10 @@ fn card(task: &Task, cx: &mut Context<Workspace>) -> Div {
                 .ghost()
                 .icon(IconName::Close)
                 .tooltip("Delete task")
-                .on_click(cx.listener(move |ws, _, _, cx| ws.delete_task(&doomed, cx))),
+                .on_press(
+                    "inspector.delete_task",
+                    cx.listener(move |ws, _, _, cx| ws.delete_task(&doomed, cx)),
+                ),
         );
     div()
         .group(group)
@@ -136,7 +143,7 @@ fn card(task: &Task, cx: &mut Context<Workspace>) -> Div {
         .flex_col()
         .gap_2()
         .p_3()
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .bg(card_bg)
         // A task that is over steps back for the ones still open.
         .when(finished, |card| card.opacity(0.72))

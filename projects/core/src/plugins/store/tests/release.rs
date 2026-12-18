@@ -18,6 +18,7 @@ use super::super::{
     source::settle,
     tests::package,
 };
+use super::Refused;
 use crate::config::Mirror;
 
 const SHA: &str = "a4ce78ecddb88b91ba9c8bb4df42fb492295a07bab3ff6e2a47a156bf326d7ee";
@@ -30,13 +31,13 @@ fn now() -> chrono::DateTime<chrono::Utc> {
 /// An entry of the official list with `server`, made by `author` under `badge`.
 fn entry(server: &str, author: &str, badge: &str) -> String {
     format!(
-        r#"{{"name": "pentacore", "version": "1.0.0", "kind": "release-connector", "description": "Memory.", "server": {server}, "author": "{author}", "license": "MIT", "source": "https://github.com/DroBov1Tya/PentaCore", "categories": ["productivity"], "badge": "{badge}"}}"#
+        r#"{{"name": "pentacore", "version": "1.0.0", "kind": "release-connector", "description": "Memory.", "server": {server}, "author": "{author}", "license": "MIT", "source": "https://github.com/Dusk-Theory/PentaCore", "categories": ["productivity"], "badge": "{badge}"}}"#
     )
 }
 
 fn release(assets: &str) -> String {
     format!(
-        r#"{{"release": {{"repository": "DroBov1Tya/PentaCore", "tag": "v0.8.0", "assets": {assets}}}, "run_by": "vendor", "reaches": "a memory kept on this computer"}}"#
+        r#"{{"release": {{"repository": "Dusk-Theory/PentaCore", "tag": "v0.8.0", "assets": {assets}}}, "run_by": "vendor", "reaches": "a memory kept on this computer"}}"#
     )
 }
 
@@ -71,7 +72,7 @@ fn here_release(size: Option<u64>, sha256: &str) -> Release {
         })
         .collect();
     Release {
-        repository: "DroBov1Tya/PentaCore".into(),
+        repository: "Dusk-Theory/PentaCore".into(),
         tag: "v0.8.0".into(),
         assets,
     }
@@ -88,7 +89,7 @@ fn a_release_is_read_only_pinned_and_plain() {
         "pentacore-0.8.0-x86_64-pc-windows-msvc.zip",
     );
     let good = release(&format!("{{{darwin}, {windows}}}"));
-    let index = parse(&list(&[entry(&good, "DroBov1Tya", "official")])).unwrap();
+    let index = parse(&list(&[entry(&good, "Dusk-Theory", "official")])).unwrap();
     let server = index.plugins[0].server.as_ref().unwrap();
     assert_eq!(server.release.as_ref().unwrap().tag, "v0.8.0");
     assert_eq!(
@@ -98,22 +99,22 @@ fn a_release_is_read_only_pinned_and_plain() {
 
     // The two kinds cannot drift: a plain connector never runs a release, and a release
     // connector always does.
-    let plain = entry(&good, "DroBov1Tya", "official")
+    let plain = entry(&good, "Dusk-Theory", "official")
         .replace(r#""kind": "release-connector""#, r#""kind": "connector""#);
-    assert!(parse(&list(&[plain])).is_err());
+    assert!(parse(&list(&[plain])).refused());
     let remote = r#"{"url": "https://mcp.example.com/mcp", "run_by": "vendor", "reaches": "x"}"#;
-    assert!(parse(&list(&[entry(remote, "DroBov1Tya", "official")])).is_err());
+    assert!(parse(&list(&[entry(remote, "Dusk-Theory", "official")])).refused());
 
     let bad = [
         ("latest", good.replace("v0.8.0", "latest")),
         ("tag as a path", good.replace("v0.8.0", "../v0.8.0")),
         (
             "another host",
-            good.replace("DroBov1Tya/PentaCore", "evil.example/x/y"),
+            good.replace("Dusk-Theory/PentaCore", "evil.example/x/y"),
         ),
         (
             "repository as a path",
-            good.replace("DroBov1Tya/PentaCore", "../PentaCore"),
+            good.replace("Dusk-Theory/PentaCore", "../PentaCore"),
         ),
         (
             "file as a path",
@@ -149,8 +150,8 @@ fn a_release_is_read_only_pinned_and_plain() {
         ),
     ];
     for (why, server) in bad {
-        let json = list(&[entry(&server, "DroBov1Tya", "official")]);
-        assert!(parse(&json).is_err(), "{why}");
+        let json = list(&[entry(&server, "Dusk-Theory", "official")]);
+        assert!(parse(&json).refused(), "{why}");
     }
 }
 
@@ -161,7 +162,7 @@ fn only_the_official_lists_own_work_brings_a_release() {
         "pentacore-0.8.0-aarch64-apple-darwin.tar.gz",
     );
     let server = release(&format!("{{{darwin}}}"));
-    let ours = entry(&server, "DroBov1Tya", "official");
+    let ours = entry(&server, "Dusk-Theory", "official");
     let theirs = entry(&server, "Somebody", "verified");
     let index = parse(&list(std::slice::from_ref(&ours))).unwrap();
     let spec = index.plugins[0].server.clone().unwrap();
@@ -217,7 +218,11 @@ fn entry_json_again() -> String {
         "aarch64-apple-darwin",
         "pentacore-0.8.0-aarch64-apple-darwin.tar.gz",
     );
-    entry(&release(&format!("{{{darwin}}}")), "DroBov1Tya", "official")
+    entry(
+        &release(&format!("{{{darwin}}}")),
+        "Dusk-Theory",
+        "official",
+    )
 }
 
 #[test]
@@ -253,7 +258,7 @@ fn the_archive_comes_only_from_the_release_on_github() {
     assert_eq!(
         url,
         format!(
-            "https://github.com/DroBov1Tya/PentaCore/releases/download/v0.8.0/{}",
+            "https://github.com/Dusk-Theory/PentaCore/releases/download/v0.8.0/{}",
             asset.file
         )
     );
@@ -280,7 +285,7 @@ fn the_archive_comes_only_from_the_release_on_github() {
     // The consent names what is fetched and its hash.
     let line = release.consent("pentacore");
     for part in [
-        "github.com/DroBov1Tya/PentaCore",
+        "github.com/Dusk-Theory/PentaCore",
         "v0.8.0",
         &asset.file,
         &SHA[..12],
@@ -505,7 +510,7 @@ async fn the_live_release_installs_and_answers() {
     use std::io::{BufRead, BufReader, Write};
     let paths = crate::testing::temp_paths("release-live");
     let release = Release {
-        repository: "DroBov1Tya/PentaCore".into(),
+        repository: "Dusk-Theory/PentaCore".into(),
         tag: "v0.8.0".into(),
         assets: [(
             "aarch64-apple-darwin".to_owned(),

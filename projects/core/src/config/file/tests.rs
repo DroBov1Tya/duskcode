@@ -369,6 +369,63 @@ fn the_graph_and_recall_tools_are_on_until_switched_off() {
     }
 }
 
+/// Only the shell by default: the dedicated file tools wait for the user's switch in MAIN,
+/// a saved choice either way stands, PLAN and TEAM keep their own read tools, and an
+/// agent definition that names one has it unless the user switched it off.
+#[test]
+fn the_file_tools_are_off_until_switched_on_and_a_saved_choice_wins() {
+    use super::switches::SHELL_INSTEAD;
+    use crate::{catalog::modes, tools::ToolKind};
+    let config = parse(PROVIDERS).unwrap();
+    for name in SHELL_INSTEAD {
+        assert!(
+            !config.mode_tool_enabled(modes::MAIN, name, ToolKind::Files),
+            "{name}"
+        );
+        assert!(config.listed_tool_enabled(name, ToolKind::Files), "{name}");
+    }
+    for (name, kind) in [
+        ("run_command", ToolKind::Console),
+        ("jobs", ToolKind::Console),
+        ("project_graph", ToolKind::Files),
+        ("load_skill", ToolKind::Harness),
+        ("ask_agent", ToolKind::Agents),
+    ] {
+        assert!(config.mode_tool_enabled(modes::MAIN, name, kind), "{name}");
+    }
+    for mode in [modes::PLAN, modes::TEAM] {
+        for name in ["read_file", "search_files"] {
+            assert!(
+                config.mode_tool_enabled(mode, name, ToolKind::Files),
+                "{name} in {mode}"
+            );
+        }
+        assert!(!config.mode_tool_enabled(mode, "edit_file", ToolKind::Files));
+        assert!(!config.mode_tool_enabled(mode, "run_command", ToolKind::Console));
+    }
+    let saved = parse(&format!(
+        "{PROVIDERS}tools:\n  edit_file: true\n  read_file: true\n  search_files: false\n"
+    ))
+    .unwrap();
+    for (name, on) in [
+        ("edit_file", true),
+        ("read_file", true),
+        ("write_file", false),
+    ] {
+        assert_eq!(
+            saved.mode_tool_enabled(modes::MAIN, name, ToolKind::Files),
+            on,
+            "{name}"
+        );
+    }
+    assert!(!saved.listed_tool_enabled("search_files", ToolKind::Files));
+    // Switched on in the settings, the choice is written and read back the same.
+    let mut switched = parse(PROVIDERS).unwrap();
+    switched.set_mode_tool_enabled(modes::MAIN, "write_file", true);
+    let again = parse(&switched.to_yaml().unwrap()).unwrap();
+    assert!(again.mode_tool_enabled(modes::MAIN, "write_file", ToolKind::Files));
+}
+
 /// The physical input switch is the user's alone, so it reads the same in every mode.
 #[test]
 fn physical_input_follows_the_one_switch_in_every_mode() {
@@ -801,4 +858,27 @@ fn a_preset_sets_exactly_its_settings() {
     let full = Preset::FullTrust.settings(false);
     assert_eq!(full.approvals, ApprovalPolicy::FullAccess);
     assert!(full.hide_keys && full.record_changes);
+}
+
+#[test]
+fn a_mirror_saved_on_the_old_pages_site_is_read_at_the_new_one() {
+    let config = parse(
+        "providers: {}\nworkshop:\n  sources:\n    \
+         - name: old\n      url: https://DroBov1Tya.github.io/duskcode-workshop/index.json\n    \
+         - name: other\n      url: https://example.com/drobov1tya.github.io/index.json\n",
+    )
+    .unwrap();
+    let urls: Vec<&str> = config
+        .workshop()
+        .sources
+        .iter()
+        .map(|m| m.url.as_str())
+        .collect();
+    assert_eq!(
+        urls,
+        [
+            "https://dusk-theory.github.io/duskcode-workshop/index.json",
+            "https://example.com/drobov1tya.github.io/index.json",
+        ]
+    );
 }

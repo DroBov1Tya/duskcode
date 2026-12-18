@@ -2,7 +2,7 @@
 //! with two accents from the evening sky: amber, the last light at the horizon, where
 //! something needs the eye (the choice under the cursor), and iris above it for who
 //! speaks: names, headings, an agent at work. Green and red only say done and failed.
-//! The colours are the catalogue's Dusk Dark, so the three clients wear one theme. Colour beyond that is kept for the moments that are content:
+//! Colour beyond that is kept for the moments that are content:
 //! the agents' figures, code, the context gauge and the idle screen. Main text keeps
 //! the terminal's own colour, so light and dark terminals both read well.
 //!
@@ -22,30 +22,32 @@ use ratatui::{
 };
 
 /// The rail and status bar, the deepest surface.
-pub const DEEP: Color = Color::Rgb(19, 19, 31);
+pub const DEEP: Color = Color::Rgb(18, 19, 28);
 /// Behind the message box and windows.
-pub const SURFACE: Color = Color::Rgb(33, 33, 51);
+pub const SURFACE: Color = Color::Rgb(29, 30, 43);
 /// A step up: the browsed entry, a message card, buttons, queued messages.
-pub const RAISED: Color = Color::Rgb(43, 43, 63);
+pub const RAISED: Color = Color::Rgb(44, 45, 61);
+/// Warm surface for the user's messages.
+pub const SENT: Color = Color::Rgb(64, 53, 46);
 /// Borders and separators, quiet hairlines.
 pub const HAIRLINE: Color = Color::Rgb(66, 64, 74);
 /// Text marked with the mouse.
 pub const SELECTED: Color = Color::Rgb(89, 69, 63);
 
 /// The three roles of text: what is read, what explains it, and what is said in passing.
-pub const TEXT: Color = Color::Rgb(229, 219, 205);
-pub const TEXT_SOFT: Color = Color::Rgb(185, 177, 168);
-pub const TEXT_MUTED: Color = Color::Rgb(151, 152, 171);
+pub const TEXT: Color = Color::Rgb(236, 233, 229);
+pub const TEXT_SOFT: Color = Color::Rgb(193, 191, 199);
+pub const TEXT_MUTED: Color = Color::Rgb(162, 164, 184);
 
 /// The accent: the last light at the horizon, for what needs the eye now.
-pub const ACCENT: Color = Color::Rgb(238, 172, 113);
+pub const ACCENT: Color = Color::Rgb(242, 182, 129);
 /// The sky above it, Dusk's own iris: names and headings, an agent at work, the modes
 /// that are not MAIN.
-pub const DUSK: Color = Color::Rgb(160, 144, 227);
+pub const DUSK: Color = Color::Rgb(172, 160, 236);
 /// Done and failed, toned to sit with the ink.
 pub const POSITIVE: Color = Color::Rgb(130, 204, 176);
 pub const NEGATIVE: Color = Color::Rgb(219, 123, 131);
-/// The Workshop's Verified tier, a sky blue beside the amber of Official.
+/// The Workshop's Verified mark, a sky blue beside the accent's amber.
 pub const INFO: Color = Color::Rgb(156, 183, 230);
 /// A label that warns: straw, lighter and greener than the accent's amber.
 pub const WARNING: Color = Color::Rgb(223, 215, 141);
@@ -137,9 +139,9 @@ pub fn no_color() -> bool {
 /// runs from 0 to 1.
 pub fn dusk(at: f64) -> Color {
     const STOPS: [(f64, (u8, u8, u8)); 4] = [
-        (0.0, (151, 152, 171)),
-        (0.5, (185, 177, 168)),
-        (0.8, (238, 172, 113)),
+        (0.0, (162, 164, 184)),
+        (0.5, (193, 191, 199)),
+        (0.8, (242, 182, 129)),
         (1.0, (219, 123, 131)),
     ];
     let at = at.clamp(0.0, 1.0);
@@ -171,9 +173,9 @@ pub fn tone_fg(tone: Tone) -> Color {
 }
 
 /// The roles a theme recolours, in the order of `roles`.
-const ROLES: [Color; 15] = [
+const ROLES: [Color; 16] = [
     DEEP, SURFACE, RAISED, HAIRLINE, SELECTED, TEXT, TEXT_SOFT, TEXT_MUTED, ACCENT, DUSK, POSITIVE,
-    NEGATIVE, INFO, WARNING, CODE,
+    NEGATIVE, INFO, WARNING, CODE, SENT,
 ];
 
 /// A colour of the catalogue as the terminal draws it.
@@ -185,7 +187,7 @@ pub fn rgb(value: &str) -> Color {
 /// The theme's colour for each of `ROLES`. The names and headings take the theme's
 /// identity, or its own magenta, the colour beside its accent; code its colour of names; hairlines and the marked text are its text
 /// mixed into its page, as each theme leaves them open.
-fn roles(theme: &Theme) -> [Color; 15] {
+fn roles(theme: &Theme) -> [Color; 16] {
     let page = Theme::rgb(theme.background);
     let mixed = |value: &str, amount: f32| {
         let color = page.mix(Theme::rgb(value), amount);
@@ -207,6 +209,7 @@ fn roles(theme: &Theme) -> [Color; 15] {
         rgb(theme.info),
         rgb(theme.warning),
         rgb(theme.syntax.function),
+        mixed(theme.accent, 0.16),
     ]
 }
 
@@ -324,6 +327,12 @@ mod tests {
         buffer.content[0].fg = ACCENT;
         buffer.content[1].fg = TEXT;
         recolor(&mut buffer, "github-light");
+        if super::no_color() {
+            assert_eq!(buffer.content[0].fg, ACCENT);
+            assert_eq!(buffer.content[1].fg, TEXT);
+            assert_eq!(buffer.content[0].bg, Color::Reset);
+            return;
+        }
         let github = dusk_protocol::theme::find("github-light");
         let expect = |value: &str| super::rgb(value);
         // Indexed on a test machine without COLORTERM, so compare after the same step.

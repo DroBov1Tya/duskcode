@@ -25,7 +25,10 @@ pub use search::find;
 use search::marks;
 pub use workshop::Repositories;
 
-use crate::ui::elevation::{Elevation, Level};
+use crate::ui::{
+    Reported,
+    elevation::{Elevation, Level},
+};
 use gpui_kit::{
     component::{
         ActiveTheme, Colorize, Icon, IconName, IconNamed,
@@ -117,7 +120,10 @@ fn menu(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
                 .fit_square(Height::Compact)
                 .icon(Icon::default().path(icons::HOME))
                 .tooltip("Back to chats")
-                .on_click(cx.listener(|ws, _, _, cx| ws.leave_settings(cx))),
+                .on_press(
+                    "settings.home",
+                    cx.listener(|ws, _, _, cx| ws.leave_settings(cx)),
+                ),
         )
         .child(
             div()
@@ -160,7 +166,8 @@ fn menu(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
             .filter(|page| page.group() == group)
             .filter(|page| *page != SettingsPage::Plugins || plugins)
             .filter_map(|page| Some((page, glyph(page)?)));
-        list = list.children(listed.map(|(page, icon)| {
+        let tab = crate::plugins::settings_tab(ws);
+        list = list.children(listed.flat_map(|(page, icon)| {
             let label = page.label();
             let shown = ws.settings_page == page;
             let path = match icon {
@@ -168,7 +175,7 @@ fn menu(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
                 Glyph::Own(path) => path.into(),
             };
             let color = if shown { cx.theme().foreground } else { muted };
-            widgets::row(label, shown, cx)
+            let row = widgets::row(label, shown, cx)
                 .h(px(36.))
                 .child(widgets::icon(icons::filled(path, shown), color))
                 .child(div().flex_1().child(label))
@@ -176,13 +183,49 @@ fn menu(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
                     page == SettingsPage::Updates && ws.status.available_update.is_some(),
                     |row| row.child(widgets::badge("new release!", cx.theme().primary)),
                 )
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.settings_page = page;
-                    ws.settings_find.focus = None;
-                    ws.settings_find.confirm = None;
-                    ws.load_page(page, cx);
-                    cx.notify();
-                }))
+                .on_press(
+                    "settings.page",
+                    cx.listener(move |ws, _, _, cx| {
+                        ws.settings_page = page;
+                        ws.settings_find.focus = None;
+                        ws.settings_find.confirm = None;
+                        ws.load_page(page, cx);
+                        cx.notify();
+                    }),
+                );
+            // Under Plugins, a tab for each plugin with settings of its own.
+            let tabs = match page {
+                SettingsPage::Plugins => crate::plugins::settings_tabs(ws),
+                _ => Vec::new(),
+            };
+            let tabs = tabs.into_iter().map(|name| {
+                let chosen = shown && tab.as_deref() == Some(name.as_str());
+                let color = if chosen { cx.theme().foreground } else { muted };
+                widgets::row(
+                    SharedString::from(format!("settings-plugin-tab:{name}")),
+                    chosen,
+                    cx,
+                )
+                .h(px(32.))
+                .pl(px(36.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(color)
+                        .child(crate::plugins::settings_tab_label(ws, &name)),
+                )
+                .on_press(
+                    "settings.plugin_tab",
+                    cx.listener(move |ws, _, _, cx| {
+                        ws.settings_page = SettingsPage::Plugins;
+                        ws.plugins.tab = Some(name.clone());
+                        cx.notify();
+                    }),
+                )
+            });
+            std::iter::once(row).chain(tabs.collect::<Vec<_>>())
         }));
     }
     div().size_full().flex().flex_col().child(home).child(list)
@@ -192,6 +235,7 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
     ws.token_box.settle(window, cx);
     ws.repositories.settle(window, cx);
     ws.settings_find.settle(window, cx);
+    crate::plugins::settle_settings(ws, window, cx);
     // The menu lives in the sidebar; with the sidebar hidden the page draws it itself, so
     // the pages stay in reach.
     let inline = (ws.left_hidden || ws.quiet).then(|| {
@@ -311,7 +355,7 @@ pub fn list(rows: impl IntoIterator<Item = Div>, cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
-        .rounded_xl()
+        .rounded(px(crate::ui::radius::L))
         .elevation(Level::Raised, cx)
         .overflow_hidden()
         .children(rows.into_iter().enumerate().map(move |(index, row)| {
@@ -340,7 +384,7 @@ fn section(title: &str, hint: &str, cx: &App) -> Div {
         .flex_col()
         .gap_3()
         .p_5()
-        .rounded_xl()
+        .rounded(px(crate::ui::radius::L))
         .elevation(Level::Raised, cx)
         .child(
             div()

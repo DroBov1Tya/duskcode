@@ -1,6 +1,7 @@
 //! The agent's steps: a run of them with the latest in sight, and one step unfolded to
 //! its arguments and answer.
 
+use crate::ui::Reported;
 use dusk_protocol::thread::{Tool, ToolState};
 use gpui_kit::{
     component::{
@@ -60,7 +61,10 @@ pub fn run(
                 .aria_label(label.clone())
                 .child(disclosure_icon(open, step_muted(cx)))
                 .child(label)
-                .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&id, start | RUN, cx))),
+                .on_press(
+                    "chat.fold_run",
+                    cx.listener(move |ws, _, _, cx| ws.fold(&id, start | RUN, cx)),
+                ),
         );
     }
     let first = if open { 0 } else { tools.len() - 1 };
@@ -80,7 +84,10 @@ pub fn run(
                 widgets::count(tools.len(), "step"),
                 cx,
             )
-            .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&id, start | RUN, cx))),
+            .on_press(
+                "chat.fold_run",
+                cx.listener(move |ws, _, _, cx| ws.fold(&id, start | RUN, cx)),
+            ),
         );
     }
     block
@@ -94,7 +101,7 @@ fn step_icon(tool: &str) -> IconName {
     let has = |words: &[&str]| words.iter().any(|word| tool.contains(word));
     if dusk_protocol::tools::is_agent_tool(tool) {
         IconName::Bot
-    } else if tool.contains("__") {
+    } else if dusk_protocol::tools::mcp_call(tool).is_some() {
         IconName::Network
     } else if has(&["screenshot", "click", "type_text", "computer", "display"]) {
         IconName::Frame
@@ -153,10 +160,17 @@ pub fn step(
         .clone()
         .unwrap_or_else(|| "Menlo".to_owned());
     let detail = keys::mask(tool.detail.trim(), cx).into_owned();
-    // Said as a person would: what the model said the step does, else the tool's phrase.
-    // The tool's own name shows once the step is open.
+    // An MCP server's tool: its server in a tag, then the tool's own name, not the
+    // `server__tool` the model calls.
+    let mcp = dusk_protocol::tools::mcp_call(&tool.name);
+    let name = mcp.map_or(tool.name.as_str(), |(_, name)| name);
+    // Said as a person would: what the model said the step does, else the tool's phrase
+    // (an MCP tool's own name, which says more than a phrase could). The tool's own name
+    // shows once the step is open.
     let phrase = if tool.name == "load_skill" {
         "Skill"
+    } else if mcp.is_some() {
+        name
     } else {
         dusk_protocol::tools::phrase(&tool.name, &tool.call_id)
     };
@@ -177,12 +191,22 @@ pub fn step(
         cx,
     )
     .flex_1()
-    .aria_label(format!("{summary}, {}, {status}", tool.name))
+    .aria_label(match mcp {
+        Some((server, _)) => format!("{summary}, {name} on MCP server {server}, {status}"),
+        None => format!("{summary}, {}, {status}", tool.name),
+    })
     .when_some(tool.description.clone(), |row, description| {
         let tip = SharedString::from(keys::mask(&description, cx).into_owned());
         row.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
     })
     .child(widgets::icon(icon, color))
+    .children(mcp.map(|(server, _)| {
+        super::mcp_tag::tag(
+            SharedString::from(format!("step-mcp-{shown}-{index}")),
+            server,
+            cx,
+        )
+    }))
     .child(match description {
         // The model's words lead and give way to the command or path beside them only
         // down to a share of the row, so both stay in sight.
@@ -220,7 +244,7 @@ pub fn step(
                 .truncate()
                 .meta()
                 .font_family(mono.clone())
-                .child(tool.name.clone()),
+                .child(name.to_owned()),
         )
     })
     .when(tool.state == ToolState::Failed, |row| {
@@ -235,7 +259,10 @@ pub fn step(
         cx,
     ))
     .child(disclosure_icon(open, muted))
-    .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&id, index | STEP, cx)));
+    .on_press(
+        "chat.fold_step",
+        cx.listener(move |ws, _, _, cx| ws.fold(&id, index | STEP, cx)),
+    );
     let mut row = div().flex().items_center().gap_2().child(button);
     // A long command can go on in the background while the agent works on. The button
     // stands at the row's end, outside the words that change, and is known by its call:
@@ -293,12 +320,18 @@ pub fn step(
                             cx,
                         )),
                 )
-                .child(div().p_2().rounded_md().bg(surface).child(
-                    // Selectable so part of the command or output can be copied, not
-                    // only the whole through the button. The raw text is shown as is:
-                    // JSON and output, never markdown.
-                    gpui_kit::base::SelectableText::new(body, drawn).text_style(mono_meta.clone()),
-                ))
+                .child(
+                    div()
+                        .p_2()
+                        .rounded(px(crate::ui::radius::S))
+                        .bg(surface)
+                        .child(
+                            // Selectable so part of the command or output can be copied, not
+                            // only the whole through the button. The raw text is shown as is:
+                            // JSON and output, never markdown.
+                            crate::ui::plain_text(body, drawn).text_style(mono_meta.clone()),
+                        ),
+                )
         };
         let mut details = div()
             .flex()
@@ -322,7 +355,10 @@ pub fn step(
                     summary,
                     cx,
                 )
-                .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&id, index | STEP, cx))),
+                .on_press(
+                    "chat.fold_step",
+                    cx.listener(move |ws, _, _, cx| ws.fold(&id, index | STEP, cx)),
+                ),
             );
         }
     }
@@ -339,10 +375,13 @@ fn background_button(shown: &str, tool: &Tool, cx: &mut Context<Workspace>) -> B
     .small()
     .label("To background")
     .tooltip("The agent goes on; the result comes when it ends")
-    .on_click(cx.listener(move |ws, _, _, cx| {
-        cx.stop_propagation();
-        ws.send_to_background(&thread_id, &call_id, cx);
-    }))
+    .on_press(
+        "chat.to_background",
+        cx.listener(move |ws, _, _, cx| {
+            cx.stop_propagation();
+            ws.send_to_background(&thread_id, &call_id, cx);
+        }),
+    )
 }
 
 impl Workspace {

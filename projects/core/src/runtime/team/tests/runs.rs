@@ -31,7 +31,7 @@ fn chain_lead(asked: &Asked) -> Out {
     }
     let tasks = json!([
         { "text": "first", "key": "a", "accept": "it holds", "files": ["src/a.rs"] },
-        { "text": "second", "key": "b", "after": ["a"], "gate": "true", "accept": "it holds",
+        { "text": "second", "key": "b", "after": ["a"], "gate": "sh -c true", "accept": "it holds",
           "files": ["src/b.rs"] },
         { "text": "third", "after": ["b"], "accept": "it holds", "files": ["src/c.rs"] },
     ]);

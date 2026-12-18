@@ -3,6 +3,7 @@
 //! click opens the run's details: the right column's Team screen for a team, the agents
 //! window for subagents. The protocol says what the card shows (`ChatLog::run_card`).
 
+use crate::ui::{OwnsPress, Reported};
 use dusk_protocol::{
     system::now_ms,
     thread::{RunCard, RunKind, RunMark},
@@ -50,9 +51,10 @@ pub fn render(
         .gap_1()
         .px_4()
         .py_3()
-        .rounded_xl()
+        .rounded(px(crate::ui::radius::L))
         .bg(surface)
         .cursor_pointer()
+        .owns_press()
         .focusable_row(cx)
         .hover(move |card| card.bg(hover))
         .child(
@@ -83,20 +85,23 @@ pub fn render(
         // Only a running card's clock moves: it draws again once a second, its height
         // the same, so the list measures nothing anew.
         .children(card.running.then(activity::second_tick))
-        .on_click(cx.listener(move |ws, _, window, cx| match kind {
-            RunKind::Team => {
-                ws.right_hidden = false;
-                ws.open_right(Right::Team, cx);
-            }
-            RunKind::Subagents => {
-                ws.modal = Some(crate::modal::Modal::Agents {
-                    thread_id: thread.clone(),
-                });
-                ws.modal_focus.focus(window, cx);
-                ws.read_agent_contexts(None, cx);
-                cx.notify();
-            }
-        }))
+        .on_press(
+            "chat.run_card",
+            cx.listener(move |ws, _, window, cx| match kind {
+                RunKind::Team => {
+                    ws.right_hidden = false;
+                    ws.open_right(Right::Team, cx);
+                }
+                RunKind::Subagents => {
+                    ws.modal = Some(crate::modal::Modal::Agents {
+                        thread_id: thread.clone(),
+                    });
+                    ws.modal_focus.focus(window, cx);
+                    ws.read_agent_contexts(None, cx);
+                    cx.notify();
+                }
+            }),
+        )
         .into_any_element()
 }
 

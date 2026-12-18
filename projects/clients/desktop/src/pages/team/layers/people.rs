@@ -1,6 +1,7 @@
 //! The People layer: the lead, its members as nodes, the done ones as a line or folded
 //! into chips, and the edges between them with their words.
 
+use crate::ui::Reported;
 use dusk_protocol::thread::{
     Team, Work, WorkKind,
     team_layout::{EdgeTone, FoldChip, MemberNode, People, Pick, Related},
@@ -68,6 +69,8 @@ fn lead(layout: &People, team: &Team, cx: &App) -> Div {
                 },
                 label: String::new(),
                 stalled: false,
+                description: None,
+                server: None,
             },
             cx,
         ),
@@ -77,7 +80,7 @@ fn lead(layout: &People, team: &Team, cx: &App) -> Div {
         Some(_) => graph::glyph(dusk_protocol::thread::TaskStatus::Blocked, cx),
     };
     graph::at(layout.lead)
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .bg(elevation::surface(Level::Raised, cx))
         .line_height(px(18.))
         .overflow_hidden()
@@ -136,7 +139,7 @@ fn node(
         .top(px(member.rect.y))
         .w(px(member.rect.w))
         .h(px(member.rect.h))
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .border_1()
         .border_color(transparent_black())
         .bg(elevation::surface(Level::Raised, cx))
@@ -147,7 +150,10 @@ fn node(
         .on_hover(
             cx.listener(move |ws, inside: &bool, _, cx| ws.team_hover(over.clone(), *inside, cx)),
         )
-        .on_click(cx.listener(move |ws, _, _, cx| ws.team_open(open.clone(), cx)));
+        .on_press(
+            "team.open_node",
+            cx.listener(move |ws, _, _, cx| ws.team_open(open.clone(), cx)),
+        );
     let face = graph::lit(face, lit, cx);
     let spend = member
         .spend
@@ -252,7 +258,7 @@ fn fold(index: usize, chip: &FoldChip, cx: &App) -> Stateful<Div> {
     let names = chip.names.join("\n");
     graph::at(chip.rect)
         .id(("team-fold", index))
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .border_1()
         .border_dashed()
         .border_color(theme.border)

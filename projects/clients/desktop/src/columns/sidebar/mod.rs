@@ -4,14 +4,16 @@
 //! app are on the rail beside it; the temporary chat and the archive are icons at its head.
 
 mod projects;
-mod pulls;
+pub mod pulls;
 mod recent;
 mod threads;
 
 pub use projects::Reveal;
 
+use crate::ui::Reported;
 use gpui_kit::{
     component::{ActiveTheme, IconName, IconNamed, tooltip::Tooltip},
+    prelude::FluentBuilder,
     *,
 };
 
@@ -82,15 +84,23 @@ fn head(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
                 .flex_1()
                 .min_w_0()
                 .h(px(crate::ui::size::ROW))
-                .child(widgets::icon(IconName::Plus, cx.theme().muted_foreground))
+                .bg(cx.theme().muted)
+                .shadow(crate::ui::elevation::shadows(
+                    crate::ui::elevation::Level::Raised,
+                    cx,
+                ))
+                .child(widgets::icon(IconName::Plus, cx.theme().primary))
                 .child(
                     div()
                         .body()
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child("New chat"),
                 )
                 .tooltip(|window, cx| Tooltip::new("A chat outside the projects").build(window, cx))
-                .on_click(cx.listener(|ws, _, window, cx| ws.new_chat(None, window, cx))),
+                .on_press(
+                    "sidebar.new_chat",
+                    cx.listener(|ws, _, window, cx| ws.new_chat(None, window, cx)),
+                ),
         )
         .child(
             tool(
@@ -104,11 +114,16 @@ fn head(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
                 temporary,
                 cx,
             )
-            .on_click(cx.listener(|ws, _, window, cx| ws.toggle_temporary_chat(window, cx))),
+            .on_press(
+                "sidebar.temporary_chat",
+                cx.listener(|ws, _, window, cx| ws.toggle_temporary_chat(window, cx)),
+            ),
         )
         .child(
-            tool("sidebar-archive", icons::ARCHIVE, archived, archive, cx)
-                .on_click(cx.listener(|ws, _, _, cx| ws.open_archive(cx))),
+            tool("sidebar-archive", icons::ARCHIVE, archived, archive, cx).on_press(
+                "sidebar.archive",
+                cx.listener(|ws, _, _, cx| ws.open_archive(cx)),
+            ),
         )
 }
 
@@ -148,13 +163,13 @@ fn tool_drawn(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(px(crate::ui::radius::S))
         .cursor_pointer()
         .child(
             crate::ui::hover::wash(hover)
                 .chosen(active.then_some(selected))
                 .over_edge()
-                .rounded_md(),
+                .rounded(px(crate::ui::radius::S)),
         )
         .press(selected, cx)
         .focusable_row(cx)
@@ -192,12 +207,23 @@ fn switch(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> D
             false,
             cx,
         )
-        .on_click(cx.listener(move |ws, _, _, cx| ws.fold_all_projects(fold, cx)))
+        .on_press(
+            "sidebar.fold_projects",
+            cx.listener(move |ws, _, _, cx| ws.fold_all_projects(fold, cx)),
+        )
     });
     let word = |id: &'static str, label: &'static str, to: Order, cx: &mut Context<Workspace>| {
         crate::ui::controls::text_choice(id, label, order == to, cx)
             .small()
-            .on_click(cx.listener(move |ws, _, _, cx| ws.list_chats_by(to, cx)))
+            .font_weight(FontWeight::MEDIUM)
+            .rounded(px(crate::ui::radius::S))
+            .px_2()
+            .py_0p5()
+            .when(order == to, |word| word.bg(cx.theme().accent))
+            .on_press(
+                "sidebar.sort_chats",
+                cx.listener(move |ws, _, _, cx| ws.list_chats_by(to, cx)),
+            )
     };
     div()
         .flex()
@@ -213,9 +239,11 @@ fn switch(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> D
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_1()
+                .gap_0p5()
+                .rounded(px(crate::ui::radius::M))
+                .p_0p5()
+                .bg(crate::columns::rail::color(cx))
                 .child(word("chats-by-project", "By project", Order::Project, cx))
-                .child(crate::ui::controls::pipe(cx).small())
                 .child(word("chats-by-recent", "Recent", Order::Recent, cx)),
         )
         .child(
@@ -233,7 +261,10 @@ fn switch(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> D
                         false,
                         cx,
                     )
-                    .on_click(cx.listener(|ws, _, window, cx| ws.open_form(None, window, cx))),
+                    .on_press(
+                        "sidebar.add_project",
+                        cx.listener(|ws, _, window, cx| ws.open_form(None, window, cx)),
+                    ),
                 ),
         )
 }
@@ -273,12 +304,10 @@ fn fold_glyph(fold: bool, window: &mut Window, cx: &mut Context<Workspace>) -> A
 /// The chats pinned to the top, in the order they were pinned. A pinned chat stands here
 /// and nowhere below.
 fn pinned(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Div> {
-    let search = ws.search_words(cx);
     let pinned: Vec<_> = crate::ui::theme::prefs(cx)
         .pinned
         .iter()
         .filter_map(|id| ws.threads.iter().find(|thread| thread.id == *id))
-        .filter(|thread| search.keeps(thread))
         .cloned()
         .collect();
     if pinned.is_empty() {
@@ -300,14 +329,14 @@ fn pinned(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Div> {
     Some(list)
 }
 
-/// The chats a list below the pinned ones shows: those the search keeps, less the pinned.
+/// The chats a list below the pinned ones shows: every chat, less the pinned. The chat
+/// search filters only its own window, never this list.
 fn listed<'a>(
     ws: &'a Workspace,
     cx: &App,
 ) -> impl Iterator<Item = &'a dusk_protocol::thread::Thread> {
     let pinned = &crate::ui::theme::prefs(cx).pinned;
-    let search = ws.search_words(cx);
     ws.threads
         .iter()
-        .filter(move |thread| !pinned.contains(&thread.id) && search.keeps(thread))
+        .filter(move |thread| !pinned.contains(&thread.id))
 }

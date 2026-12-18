@@ -1,12 +1,15 @@
 //! Keys of the Workshop. Letters narrow the list, so its own keys are arrows, Enter,
-//! Tab, Esc and Ctrl; a pack's page has no filter, so there `i` installs.
+//! Tab, Esc and Ctrl: Tab steps the kind tabs, Left/Right the categories, Ctrl+O the
+//! order, Ctrl+V, Ctrl+N and Ctrl+P the switches, Ctrl+E switches what is installed on or
+//! off. A pack's page has no filter, so there `i` installs. The wheel moves the choice; a
+//! click chooses a row and a click on the chosen one opens it.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use dusk_protocol::{client::Switch, plugin::Kind};
 
 use crate::app::{
-    Action, App, Panel,
-    panels::{Choice, Confirm, PackPage, Row, Workshop, choices, step},
+    Action, App, FilterSwitch, Panel,
+    panels::{Choice, Confirm, Item, PackPage, Row, Workshop, choices, step},
 };
 
 impl App {
@@ -26,55 +29,104 @@ impl App {
             KeyCode::Char('r') if ctrl => return Action::LoadStore,
             KeyCode::Char('u') if ctrl => return Action::UpdateAll,
             KeyCode::Char('f') if ctrl => return self.open_contents(),
-            KeyCode::Char('o') if ctrl => {
-                view.next_order();
-                return Action::LoadStore;
+            KeyCode::Char('e') if ctrl => {
+                let listing = match view.shown().get(view.selected) {
+                    Some(Row::Listing(listing)) => Some((*listing).clone()),
+                    _ => None,
+                };
+                let item = listing.as_ref().and_then(Item::of);
+                return match (item, listing.and_then(|listing| view.is_on(&listing))) {
+                    (Some(item), Some(on)) => Action::WorkshopSwitch(item, !on),
+                    (Some(_), None) => {
+                        self.flash = Some("it is not found here; ctrl+r reads again".into());
+                        Action::None
+                    }
+                    (None, _) => {
+                        self.flash =
+                            Some("only what is installed switches; a pack on its page".into());
+                        Action::None
+                    }
+                };
             }
-            KeyCode::Tab => {
-                view.next_category();
-                return Action::LoadStore;
-            }
+            KeyCode::Char('o') if ctrl => view.next_sort(),
+            KeyCode::Char('v') if ctrl => view.flip(FilterSwitch::Verified),
+            KeyCode::Char('n') if ctrl => view.flip(FilterSwitch::Installed),
+            KeyCode::Char('p') if ctrl => view.flip(FilterSwitch::Compatible),
+            KeyCode::Tab => view.step_tab(true),
+            KeyCode::BackTab => view.step_tab(false),
+            KeyCode::Right => view.step_category(true),
+            KeyCode::Left => view.step_category(false),
             KeyCode::Up | KeyCode::Down => {
                 let count = view.shown().len();
                 step(&mut view.selected, count, key.code == KeyCode::Down);
             }
             KeyCode::Enter => {
-                let pack = match view.shown().get(view.selected) {
-                    Some(Row::Pack(pack)) => Some(pack.name.clone()),
+                let (section, pack, listing) = match view.shown().get(view.selected) {
+                    Some(Row::More(section)) => (Some(*section), None, None),
+                    Some(Row::Pack(pack)) => (None, Some(pack.name.clone()), None),
                     Some(Row::Listing(listing)) if listing.kind == Kind::Pack => {
-                        Some(listing.name.clone())
+                        (None, Some(listing.name.clone()), None)
                     }
-                    Some(Row::Listing(listing)) => {
-                        let listing = (*listing).clone();
-                        return self.ask(listing);
-                    }
-                    None => None,
+                    Some(Row::Listing(listing)) => (None, None, Some((*listing).clone())),
+                    None => (None, None, None),
                 };
+                if let Some(listing) = listing {
+                    return self.ask(listing);
+                }
+                if let Some(section) = section {
+                    view.open(section);
+                }
                 if let Some(name) = pack {
                     view.pack = Some(PackPage { name, selected: 0 });
                 }
             }
-            KeyCode::Backspace => {
-                view.filter.pop();
-                view.selected = 0;
+            KeyCode::Backspace => view.backspace(),
+            KeyCode::Char(c) if !ctrl && !alt && !c.is_control() => view.type_char(c),
+            // Nothing matches: one Esc clears the search, the section and the switches.
+            KeyCode::Esc
+                if view.listings.is_some()
+                    && view.shown().is_empty()
+                    && (!view.landing() || view.switched()) =>
+            {
+                view.clear_all();
             }
-            KeyCode::Char(c) if !ctrl && !alt && !c.is_control() => {
-                view.filter.push(c);
-                view.selected = 0;
-            }
-            KeyCode::Esc if !view.filter.is_empty() => {
-                view.filter.clear();
-                view.selected = 0;
-            }
-            KeyCode::Esc => {
+            KeyCode::Esc if !view.filter.is_empty() => view.clear_search(),
+            KeyCode::Esc if view.open.is_some() => view.close_section(),
+            KeyCode::Esc if view.from_plugins => {
                 self.panel = Some(Panel::Plugins {
                     selected: 0,
                     entry: None,
                 });
             }
+            KeyCode::Esc => self.panel = None,
             _ => {}
         }
         Action::None
+    }
+
+    pub(super) fn workshop_mouse(&mut self, mouse: MouseEvent) -> Action {
+        let Some(Panel::Workshop(view)) = &mut self.panel else {
+            return Action::None;
+        };
+        let code = match mouse.kind {
+            MouseEventKind::ScrollUp => KeyCode::Up,
+            MouseEventKind::ScrollDown => KeyCode::Down,
+            // The box and a pack's page take keys only.
+            MouseEventKind::Down(MouseButton::Left)
+                if view.confirm.is_none() && view.pack.is_none() =>
+            {
+                match view.hit(mouse.row) {
+                    Some(index) if index == view.selected => KeyCode::Enter,
+                    Some(index) => {
+                        view.selected = index;
+                        return Action::None;
+                    }
+                    None => return Action::None,
+                }
+            }
+            _ => return Action::None,
+        };
+        self.workshop_key(KeyEvent::from(code))
     }
 
     /// Opens the box for `listing`, or says why there is nothing to do.
@@ -83,8 +135,13 @@ impl App {
             return Action::None;
         };
         if choices(&listing) == [Choice::Cancel] {
-            let why = listing.unfit.as_deref().unwrap_or("already installed");
-            self.flash = Some(format!("cannot install here: {why}"));
+            self.flash = Some(match listing.incompatible {
+                Some(why) => why.text().to_owned(),
+                None => {
+                    let why = listing.unfit.as_deref().unwrap_or("already installed");
+                    format!("cannot install here: {why}")
+                }
+            });
         } else {
             let unverified = crate::app::reviewed_first(&listing);
             let review = Action::ReviewListing {

@@ -5,7 +5,10 @@ use crate::{
     state::state,
     ui::{Switch, run},
 };
-use dusk_protocol::{client::SettingsRequest, plugin::Scope};
+use dusk_protocol::{
+    client::SettingsRequest,
+    plugin::{Client, Scope},
+};
 use leptos::prelude::*;
 
 /// The installed plugins; none, a way to their Workshop.
@@ -13,9 +16,9 @@ use leptos::prelude::*;
 pub fn Plugins(discover: RwSignal<Option<bool>>) -> impl IntoView {
     let app = state();
     view! {
-        <Show when=move || app.status.with(|s| s.as_ref().is_some_and(|s| !s.plugins.is_empty()))
+        <Show when=move || app.status.with(|s| s.as_ref().is_some_and(|s| s.plugins.iter().any(|plugin| plugin.supports(Client::Web))))
             fallback=move || super::workshop::nothing_installed(Scope::Plugins, discover)>
-            <div class="cards">{move || app.status.get().map(|s| s.plugins).unwrap_or_default().into_iter().map(|plugin| {
+            <div class="cards">{move || app.status.get().map(|s| s.plugins).unwrap_or_default().into_iter().filter(|plugin| plugin.supports(Client::Web)).map(|plugin| {
                 let toggle = plugin.name.clone();
                 // A browser may not press them (its scope has no plugin parts): they are named.
                 let buttons: Vec<String> = app.status.with_untracked(|status| {
@@ -43,7 +46,7 @@ pub fn Plugins(discover: RwSignal<Option<bool>>) -> impl IntoView {
                                     <span>{format!("{key} ({})", if set { "set" } else { "not set" })}</span>
                                     <input type="password" autocomplete="off" prop:value=move || value.get()
                                         on:input=move |ev| value.set(event_target_value(&ev)) />
-                                    <button class="ghost" on:click=move |_| {
+                                    <button class="ghost" data-ui="customize.save_plugin_secret" on:click=move |_| {
                                         let request = SettingsRequest::PluginSecret {
                                             plugin: name.clone(), key: key_name.clone(),
                                             value: dusk_protocol::client::Secret(value.get_untracked()),
@@ -57,7 +60,7 @@ pub fn Plugins(discover: RwSignal<Option<bool>>) -> impl IntoView {
                             let (name, chosen) = (plugin.name.clone(), host.clone());
                             view! {
                                 <div class="row-actions">
-                                    <button class="ghost" on:click=move |_| {
+                                    <button class="ghost" data-ui="customize.choose_host" on:click=move |_| {
                                         let request = SettingsRequest::SetContractPlugin {
                                             contract: "forge".to_owned(),
                                             host: chosen.clone(),

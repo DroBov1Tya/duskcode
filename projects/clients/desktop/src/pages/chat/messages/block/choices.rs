@@ -7,6 +7,7 @@
 //! whatever its label says, so a model cannot dress one up as an approval.
 
 use crate::ui::press::Press;
+use crate::ui::{OwnsPress, Reported};
 use std::rc::Rc;
 
 use dusk_protocol::thread::Choices;
@@ -123,7 +124,7 @@ pub fn pills(
                 .items_center()
                 // A button's own corner, as the box's controls have: a full round read as a
                 // tag, not as something to press.
-                .rounded_lg()
+                .rounded(px(crate::ui::radius::M))
                 .border_1()
                 .border_color(rule)
                 .small()
@@ -137,6 +138,7 @@ pub fn pills(
             let pick = pick.clone();
             let focus = focus.clone();
             pill.cursor_pointer()
+                .owns_press()
                 .tab_stop(true)
                 .tab_index(0)
                 .hover(move |pill| pill.bg(raised))
@@ -151,7 +153,10 @@ pub fn pills(
                     }
                     cx.stop_propagation();
                 }))
-                .on_click(cx.listener(move |ws, _, window, cx| pick(ws, index, window, cx)))
+                .on_press(
+                    "chat.choice",
+                    cx.listener(move |ws, _, window, cx| pick(ws, index, window, cx)),
+                )
         }))
 }
 

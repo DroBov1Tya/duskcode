@@ -45,7 +45,7 @@ pub fn stars(frame: &mut Frame, area: Rect, sparse: u64, turn: Option<usize>) {
                 continue;
             }
             // Air on both sides, so a star never sits between two words, nor on a tab.
-            let clear = (x.saturating_sub(2)..=x + 2).all(|near| {
+            let clear = (x.saturating_sub(2)..=x.saturating_add(2)).all(|near| {
                 buffer
                     .cell((near, y))
                     .is_none_or(|cell| cell.symbol() == " " && cell.bg == Color::Reset)
@@ -83,11 +83,42 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
     if area.width < 24 || area.height == 0 {
         return;
     }
-    let at_work = app.is_busy() || app.agents_at_work();
+    use crate::ui::theme::{ACCENT, DUSK, TEXT_MUTED, bold, fg};
+    use unicode_width::UnicodeWidthStr;
+    let waiting = !app.approvals.is_empty() || app.poll.is_some();
+    let at_work = !waiting && (app.is_busy() || app.agents_at_work());
+    let mut area = area;
+    // Use only the existing spare row. Narrow splits retain all their content.
+    if area.height >= 2 && area.width >= 38 {
+        let mut reserve = |label: &str, style| {
+            let width = label.width();
+            if width > 0 && width + 21 <= area.width as usize {
+                area.width -= width as u16 + 3;
+                frame
+                    .buffer_mut()
+                    .set_string(area.right() + 2, area.bottom() - 1, label, style);
+            }
+        };
+        if waiting {
+            reserve("? Needs input", bold(ACCENT));
+        } else if at_work {
+            reserve("Working", bold(DUSK));
+        }
+        if app.compact_layout || !app.sidebar_visible {
+            if app.limit > 0 {
+                let percent = 100. * app.tokens.context as f64 / app.limit as f64;
+                reserve(&format!("ctx {percent:.0}%"), fg(TEXT_MUTED));
+            }
+            reserve(&app.model, fg(TEXT_MUTED));
+        }
+    }
     stars(frame, area, SPARSE, at_work.then_some(app.frame));
-    if !at_work || app.frame % FALL_EVERY >= FALL_FRAMES {
+    if !at_work || area.height < 2 || area.width < 24 || app.frame % FALL_EVERY >= FALL_FRAMES {
         return;
     }
+    // Keep the entire trail below the tabs, including wide glyph continuation cells.
+    area.y += 1;
+    area.height -= 1;
     let fall = (app.frame / FALL_EVERY) as u64;
     let flown = (app.frame % FALL_EVERY) as f64 / (FALL_FRAMES - 1) as f64;
     let seed = scatter(fall, 7);
@@ -112,6 +143,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         let Some(cell) = buffer.cell_mut((x as u16, y)) else {
             continue;
         };
+        // Leave any existing content alone.
+        if cell.bg != Color::Reset || (cell.symbol() != " " && !STARS.contains(&cell.symbol())) {
+            continue;
+        }
         // The head is white; the light behind it cools to the sky's violet and goes out.
         let fade = 1.0 - behind as f64 / FALL_TAIL as f64;
         let mix = |from: u8, to: u8| (from as f64 + (to as f64 - from as f64) * fade) as u8;

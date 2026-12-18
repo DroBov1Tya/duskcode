@@ -1,5 +1,6 @@
 //! A compact index of the user's sent messages, beside the composer.
 
+use crate::ui::Reported;
 use crate::ui::elevation::{Elevation, Level};
 use crate::ui::press::Press;
 use std::cell::Cell;
@@ -106,7 +107,7 @@ pub fn render(
                     .h(px(ROW))
                     .flex_none()
                     .px_2()
-                    .rounded_md()
+                    .rounded(px(crate::ui::radius::S))
                     .cursor_pointer()
                     .hover(move |line| line.bg(raised))
                     .press(raised, cx)
@@ -127,19 +128,22 @@ pub fn render(
                             .text_color(foreground)
                             .child(preview),
                     )
-                    .on_click(cx.listener(move |ws, click: &ClickEvent, window, cx| {
-                        // To the message itself: a list that follows its end would stay
-                        // there, and this is what lets go of the end.
-                        ws.list.scroll_to(ListOffset {
-                            item_ix: row,
-                            offset_in_item: px(0.),
-                        });
-                        ws.navigator_open = false;
-                        if matches!(click, ClickEvent::Keyboard(_)) {
-                            trigger.focus(window, cx);
-                        }
-                        cx.notify();
-                    })),
+                    .on_press(
+                        "chat.go_to_message",
+                        cx.listener(move |ws, click: &ClickEvent, window, cx| {
+                            // To the message itself: a list that follows its end would stay
+                            // there, and this is what lets go of the end.
+                            ws.list.scroll_to(ListOffset {
+                                item_ix: row,
+                                offset_in_item: px(0.),
+                            });
+                            ws.navigator_open = false;
+                            if matches!(click, ClickEvent::Keyboard(_)) {
+                                trigger.focus(window, cx);
+                            }
+                            cx.notify();
+                        }),
+                    ),
             );
         }
         let body = div()
@@ -149,7 +153,7 @@ pub fn render(
             .flex_col()
             .gap_1()
             .p_2()
-            .rounded_xl()
+            .rounded(px(crate::ui::radius::L))
             .elevation(Level::Floating, cx)
             .bg(panel)
             .occlude()
@@ -212,10 +216,13 @@ pub fn render(
                         cx.notify();
                     }
                 }))
-                .on_click(cx.listener(|ws, _, _, cx| {
-                    ws.navigator_open = true;
-                    cx.notify();
-                }))
+                .on_press(
+                    "chat.navigator",
+                    cx.listener(|ws, _, _, cx| {
+                        ws.navigator_open = true;
+                        cx.notify();
+                    }),
+                )
                 .child(list_icon(if open { accent } else { muted })),
         )
         .children(catalog)

@@ -3,6 +3,7 @@
 //! scrolls sideways, and one control folds the dock away and back.
 
 use crate::ui::press::Press;
+use crate::ui::{Reported, motion::divider};
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable,
@@ -141,7 +142,7 @@ pub fn right(ws: &Workspace, window: &Window, cx: &mut Context<Workspace>) -> Op
 }
 
 /// The dock under the work, while a part is open in it.
-pub fn bottom(ws: &Workspace, window: &Window, cx: &mut Context<Workspace>) -> Option<Div> {
+pub fn bottom(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> Option<Div> {
     let dock = &ws.plugins.bottom;
     let key = dock.tabs.get(dock.active)?.clone();
     let theme = cx.theme();
@@ -165,20 +166,31 @@ pub fn bottom(ws: &Workspace, window: &Window, cx: &mut Context<Workspace>) -> O
         height: height - TABS - PADDING,
     };
     // The edge is the handle, as the terminal's: drag it for more room or less.
+    let watch = divider::watch(
+        "plugin-dock-edge",
+        ws.plugins.bottom_drag.is_some(),
+        window,
+        cx,
+    );
     let edge = div()
         .id("plugin-dock-edge")
+        .relative()
         .h(px(5.))
         .flex_none()
         .border_t_1()
         .border_color(border)
-        .cursor_row_resize()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
-                ws.plugins.bottom_drag = Some((event.position.y, height));
-                cx.notify();
-            }),
-        );
+        .child(watch.row_line(cx.theme().primary));
+    let pressable = watch.clone();
+    let edge = watch.bind(edge, false).on_mouse_down(
+        MouseButton::Left,
+        cx.listener(move |ws, event: &MouseDownEvent, _, cx| {
+            if !pressable.pressable(cx) {
+                return;
+            }
+            ws.plugins.bottom_drag = Some((event.position.y, height));
+            cx.notify();
+        }),
+    );
     Some(
         frame.h(px(height)).child(edge).child(bar).child(
             div()
@@ -243,7 +255,7 @@ fn tab(
         .h(px(28.))
         .pl_2()
         .pr_1()
-        .rounded_md()
+        .rounded(px(crate::ui::radius::S))
         .small()
         .cursor_pointer()
         .text_color(color)
@@ -261,15 +273,21 @@ fn tab(
                 .xsmall()
                 .icon(IconName::Close)
                 .tooltip("Close")
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    cx.stop_propagation();
-                    ws.close_plugin_part(closed.clone(), cx);
-                })),
+                .on_press(
+                    "dock.close",
+                    cx.listener(move |ws, _, _, cx| {
+                        cx.stop_propagation();
+                        ws.close_plugin_part(closed.clone(), cx);
+                    }),
+                ),
         )
-        .on_click(cx.listener(move |ws, _, _, cx| {
-            side.dock(ws).active = index;
-            cx.notify();
-        }))
+        .on_press(
+            "dock.tab",
+            cx.listener(move |ws, _, _, cx| {
+                side.dock(ws).active = index;
+                cx.notify();
+            }),
+        )
 }
 
 /// A folded right dock's tab: its icon; a click unfolds the dock on it.
@@ -290,18 +308,21 @@ fn icon_tab(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .cursor_pointer()
         .hover(move |tab| tab.bg(hover))
         .press(hover, cx)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .child(place::icon(part, size::ICON, muted))
-        .on_click(cx.listener(move |ws, _, _, cx| {
-            let dock = side.dock(ws);
-            dock.active = index;
-            dock.collapsed = false;
-            cx.notify();
-        }))
+        .on_press(
+            "dock.tab",
+            cx.listener(move |ws, _, _, cx| {
+                let dock = side.dock(ws);
+                dock.active = index;
+                dock.collapsed = false;
+                cx.notify();
+            }),
+        )
 }
 
 /// The one control that folds the dock away, or brings it back.
@@ -318,11 +339,14 @@ fn fold_button(side: Side, folded: bool, cx: &mut Context<Workspace>) -> Button 
     .ghost()
     .icon(icon)
     .tooltip(tip)
-    .on_click(cx.listener(move |ws, _, _, cx| {
-        let dock = side.dock(ws);
-        dock.collapsed = !dock.collapsed;
-        cx.notify();
-    }))
+    .on_press(
+        "dock.fold",
+        cx.listener(move |ws, _, _, cx| {
+            let dock = side.dock(ws);
+            dock.collapsed = !dock.collapsed;
+            cx.notify();
+        }),
+    )
 }
 
 /// The bottom dock's height kept within its bounds for this window, which may have shrunk

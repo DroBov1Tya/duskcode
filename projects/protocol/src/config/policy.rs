@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 /// not know, and that has no size set under `/settings` > models.
 pub const UNKNOWN_WINDOW: u64 = 128_000;
 
-/// Ask is the default. Sandbox runs commands without asking, confined to the working
+/// Ask is the default: commands that only read, or edit inside the project, run unasked.
+/// Sandbox runs commands without asking, confined to the working
 /// folders by the plugin that wraps commands (the Workshop's Sandbox); without one it asks
 /// as Ask does. Paths outside the folders and the screen are still asked. Full access
 /// answers every request with yes. Arbiter hands each request to an agent that decides
@@ -45,8 +46,8 @@ impl ApprovalPolicy {
     pub fn about(self) -> &'static str {
         match self {
             Self::Ask => {
-                "Edits files in your project on its own. Asks before running commands and \
-                 before anything outside the project."
+                "Reads and edits files in your project on its own, by shell commands too. \
+                 Asks before other commands and before anything outside the project."
             }
             Self::Sandbox => {
                 "Runs commands without asking, locked so they can write only in your project. \
@@ -57,9 +58,10 @@ impl ApprovalPolicy {
                  cannot decide, it asks you."
             }
             Self::FullAccess => {
-                "Runs commands and edits files without asking; only settings changes and steps \
-                 on your own branches still ask. A wrong command runs before you can stop it, \
-                 so use it where the work can be undone."
+                "Runs commands and edits files without asking, outside the project and on your \
+                 own branches too, and merges a team's branch when it ends; only settings \
+                 changes still ask. A wrong command runs before you can stop it, so use it \
+                 where the work can be undone."
             }
         }
     }

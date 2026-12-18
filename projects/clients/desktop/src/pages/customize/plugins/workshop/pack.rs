@@ -3,6 +3,7 @@
 //! switches on one column, once the pack is here, or by name while it is only offered.
 //! A listing's window shows the same rows on its Skills tab.
 
+use crate::ui::Reported;
 use crate::ui::elevation::{Elevation, Level};
 use dusk_protocol::{
     catalog::SkillPack,
@@ -40,10 +41,13 @@ pub fn render(ws: &Workspace, name: &str, grid: Grid, cx: &mut Context<Workspace
         .ghost()
         .icon(Icon::new(IconName::ChevronLeft))
         .label("Workshop")
-        .on_click(cx.listener(|ws, _, _, cx| {
-            ws.workshop.pack = None;
-            cx.notify();
-        }));
+        .on_press(
+            "workshop.pack_back",
+            cx.listener(|ws, _, _, cx| {
+                ws.workshop.pack = None;
+                cx.notify();
+            }),
+        );
     let page = div()
         .flex()
         .flex_col()
@@ -114,9 +118,12 @@ fn banner(
         .gap(px(size::GAP_S))
         .h(px(size::CONTROL));
     if let Some(listing) = listing {
-        foot = foot.child(actions::slot(listing, ws, false, cx)).children(
-            actions::remove(listing, ws, cx).map(|remove| div().pl(px(size::GAP_XL)).child(remove)),
-        );
+        foot = foot
+            .child(actions::slot(listing, "pack", ws, false, cx))
+            .children(
+                actions::remove(listing, "pack", ws, cx)
+                    .map(|remove| div().pl(px(size::GAP_XL)).child(remove)),
+            );
     }
     if let Some(pack) = here {
         let switched = pack.name.clone();
@@ -128,6 +135,7 @@ fn banner(
                     .checked(pack.enabled)
                     .tooltip("Off hides all its skills")
                     .on_click(cx.listener(move |ws, on: &bool, _, cx| {
+                        crate::ui::reported::report("workshop.switch_pack", cx);
                         ws.pack_switch(CoreSwitch::SkillPack(switched.clone()), *on, cx)
                     })),
             );
@@ -221,6 +229,7 @@ fn skills(ws: &Workspace, pack: &SkillPack, cx: &mut Context<Workspace>) -> Div 
                     Switch::new(SharedString::from(format!("pack-skill-{}", skill.name)))
                         .checked(skill.enabled)
                         .on_click(cx.listener(move |ws, on: &bool, _, cx| {
+                            crate::ui::reported::report("workshop.switch_skill", cx);
                             ws.pack_switch(CoreSwitch::Skill(full.clone()), *on, cx)
                         })),
                 ),

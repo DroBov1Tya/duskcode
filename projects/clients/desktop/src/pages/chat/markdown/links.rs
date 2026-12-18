@@ -5,13 +5,22 @@
 //! One scheme of our own: a path in code, such as `src/main.rs:42` or `/tmp/chart.png`,
 //! becomes such a link. Text of a third party, such as a pack's, is drawn with
 //! `Links::Web`: only web and mail links, never a file.
+//! A link says where it goes under the pointer (`tooltip`).
 
 use gpui_kit::{
-    component::text::{TextView, TextViewState},
+    component::{
+        ActiveTheme, IconName,
+        text::{TextView, TextViewState},
+        tooltip::Tooltip,
+    },
+    prelude::FluentBuilder,
     *,
 };
 
-use crate::workspace::Workspace;
+use crate::{
+    ui::{Type, widgets},
+    workspace::Workspace,
+};
 
 const FILE_SCHEME: &str = "dusk-file:";
 /// Extensions a bare file name (no folder) must have to read as a path.
@@ -89,6 +98,7 @@ fn view(view: TextView, links: Links) -> TextView {
                 Route::None => tracing::warn!("a link of another scheme was not opened"),
             }
         })
+        .link_tooltip(move |url, window, cx| tooltip(url, links, window, cx))
         .image_source(|uri| {
             if is_web(uri.as_ref()) {
                 ImageSource::from(uri.clone())
@@ -97,6 +107,150 @@ fn view(view: TextView, links: Links) -> TextView {
                 ImageSource::from(SharedUri::from(""))
             }
         })
+}
+
+/// Says under the pointer where a link goes: a file's or folder's full path, and a web
+/// page's site, title and description in a card (`appearance.link_previews`), which the
+/// core reads as text; any other address as it is. The link stays the view's own text,
+/// which wraps like the words around it: drawn as one piece, as it was, a link wider than
+/// the line ran past the message's edge, and the message was drawn taller than its row.
+fn tooltip(url: &SharedString, links: Links, window: &mut Window, cx: &mut App) -> AnyView {
+    match route(url, links) {
+        Route::File(path) => {
+            if let Some(workspace) = Workspace::of(window, cx) {
+                let asked = path.clone();
+                window.defer(cx, move |_, cx| {
+                    workspace.update(cx, |ws, cx| ws.ask_link(&asked, cx));
+                });
+            }
+            Tooltip::element(move |window, cx| {
+                Workspace::of(window, cx)
+                    .map_or_else(|| path.clone(), |ws| ws.read(cx).link_path(&path, cx))
+            })
+            .build(window, cx)
+        }
+        Route::Web
+            if is_web(url)
+                && Workspace::of(window, cx).is_some_and(|ws| ws.read(cx).status.link_previews) =>
+        {
+            let asked = url.to_string();
+            window.defer(cx, move |window, cx| ask(&asked, window, cx));
+            let url = url.to_string();
+            Tooltip::element(move |_, cx| card(&url, cx)).build(window, cx)
+        }
+        _ => Tooltip::new(url.clone()).build(window, cx),
+    }
+}
+
+/// The cards' text by address, as the core answered; none while it reads or when the page
+/// says nothing of itself. The core keeps answers too; this keeps the window from asking
+/// again for every hover.
+#[derive(Default)]
+struct Previews(std::collections::HashMap<String, Option<dusk_protocol::system::LinkPreview>>);
+
+impl Global for Previews {}
+
+/// The most addresses kept; past it the window forgets them all and asks again.
+const MAX_PREVIEWS: usize = 256;
+
+/// Asks the core for `url`'s preview once; the card is drawn again when it comes.
+fn ask(url: &str, window: &mut Window, cx: &mut App) {
+    let previews = &mut cx.default_global::<Previews>().0;
+    if previews.contains_key(url) {
+        return;
+    }
+    if previews.len() >= MAX_PREVIEWS {
+        previews.clear();
+    }
+    previews.insert(url.to_owned(), None);
+    let Some(workspace) = Workspace::of(window, cx) else {
+        return;
+    };
+    let url = url.to_owned();
+    workspace.update(cx, |ws, cx| {
+        let asked = url.clone();
+        ws.core.call(
+            cx,
+            move |client| async move { client.link_preview(&asked).await },
+            move |_, preview, cx| {
+                cx.default_global::<Previews>()
+                    .0
+                    .insert(url, preview.ok().flatten());
+                cx.refresh_windows();
+            },
+        );
+    });
+}
+
+/// The card under the pointer: the site, then what the page says of itself, as text. A
+/// click on the link opens the page.
+fn card(url: &str, cx: &App) -> Div {
+    let theme = cx.theme();
+    let host = site_of(url);
+    let preview = cx
+        .try_global::<Previews>()
+        .and_then(|previews| previews.0.get(url))
+        .and_then(Option::as_ref);
+    let site = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .child(widgets::icon(IconName::Globe, theme.muted_foreground))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .small()
+                .text_color(theme.muted_foreground)
+                .child(host.to_owned()),
+        );
+    div()
+        .w(px(340.))
+        .flex()
+        .flex_col()
+        .text_color(theme.foreground)
+        .child(site)
+        .children(preview.map(|preview| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .pt_2()
+                .pb_3()
+                .border_t_1()
+                .border_color(theme.border)
+                .when(!preview.title.is_empty(), |text| {
+                    text.child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .line_clamp(2)
+                            .text_ellipsis()
+                            .child(preview.title.clone()),
+                    )
+                })
+                .when(!preview.description.is_empty(), |text| {
+                    text.child(
+                        div()
+                            .small()
+                            .text_color(theme.muted_foreground)
+                            .line_clamp(2)
+                            .text_ellipsis()
+                            .child(preview.description.clone()),
+                    )
+                })
+        }))
+}
+
+/// The host of an http(s) address, as the card names the site.
+fn site_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.rsplit('@').next().unwrap_or(authority)
 }
 
 /// What a click on a link does.

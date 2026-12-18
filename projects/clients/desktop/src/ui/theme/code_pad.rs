@@ -2,7 +2,7 @@
 //! block, so a long line runs under them unless the block keeps its right side free.
 //! The library's own text style is rebuilt as the component theme builds it (same
 //! fields, `TextViewDefaults` of the component keeps the highlighter and the
-//! inherited text color) with one change: the code block's right padding.
+//! inherited text color) with room for actions and a recessed background for code.
 
 use gpui_kit::{
     base::{TextViewDefaults, TextViewStyle},
@@ -37,7 +37,11 @@ fn style(theme: &Theme) -> TextViewStyle {
         .with_muted_foreground(theme.muted_foreground)
         .with_link(theme.link)
         .with_selection(theme.selection)
-        .with_code_background(theme.muted)
+        .with_code_background(if theme.is_dark() {
+            theme.sidebar
+        } else {
+            theme.muted
+        })
         .with_border(theme.border)
         .with_code_block(code_block)
         .with_table(table)

@@ -247,6 +247,7 @@ fn a_workshop_card_lists_its_rows_and_says_how_to_add_one() {
     let wide = screen(&transcript, 100).join("\n");
     assert!(wide.contains("Animation skills"), "{wide}");
     assert!(wide.contains("motion-kit  pack"), "{wide}");
+    assert!(wide.contains("pack \u{00B7} verified"), "{wide}");
     assert!(wide.contains("2 skills"), "{wide}");
     assert!(wide.contains("/plugins store <name>"), "{wide}");
     assert!(!wide.contains(['\x1b', '\u{202e}']), "{wide}");
@@ -353,5 +354,32 @@ fn a_reopened_chat_shows_its_goal_verdicts() {
     );
     for row in &rows {
         println!("{}", row.trim_end());
+    }
+}
+
+/// A long link, bare or as `[label](url)`, in a paragraph, a list or a quote, wraps
+/// inside the message in the user's card and in the answer: nothing runs past the edge
+/// and nothing of it is cut.
+#[test]
+fn a_long_link_wraps_inside_the_message() {
+    let url = format!("https://example.com/{}", text(150, 'a'));
+    let message =
+        format!("see {url} here\n\n- item [a link label]({url})\n> quoted {url}\n\n[{url}]({url})");
+    let mut transcript = Transcript::default();
+    transcript.add_user(&message);
+    transcript
+        .entries
+        .push(crate::app::Entry::Answer(message.clone()));
+    for width in [20, 40, 80] {
+        // `screen` checks that no line is wider than the terminal.
+        let drawn: String = screen(&transcript, width)
+            .iter()
+            .flat_map(|row| row.chars().filter(|c| c.is_ascii_alphanumeric()))
+            .collect();
+        let whole: String = url.chars().filter(char::is_ascii_alphanumeric).collect();
+        assert!(
+            drawn.matches(&whole).count() >= 8,
+            "every link is shown whole at {width}"
+        );
     }
 }

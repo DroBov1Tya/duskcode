@@ -2,6 +2,7 @@
 //! on top, then a fold per plugin with its parts and buttons, each with its icon, its
 //! title, where it opens or shows and a pin. Few plugins start unfolded, many folded, and a search unfolds what it finds.
 
+use crate::ui::Reported;
 use crate::ui::elevation::{Elevation, Level};
 use crate::ui::press::Press;
 use std::time::{Duration, Instant};
@@ -88,7 +89,7 @@ pub fn render(ws: &Workspace, cx: &mut Context<Workspace>) -> Option<Deferred> {
         .max_h(px(HEIGHT))
         .flex()
         .flex_col()
-        .rounded_lg()
+        .rounded(px(crate::ui::radius::M))
         .elevation(Level::Floating, cx)
         .on_mouse_down_out(cx.listener(|ws, _, _, cx| ws.close_plugins_menu(cx)))
         .child(
@@ -154,13 +155,16 @@ fn fold(plugin: &str, count: usize, open: bool, cx: &mut Context<Workspace>) -> 
                 .child(plugin.to_owned()),
         )
         .child(div().meta().text_color(muted).child(count.to_string()))
-        .on_click(cx.listener(move |ws, _, _, cx| {
-            let turned = &mut ws.plugins.turned;
-            if !turned.remove(&name) {
-                turned.insert(name.clone());
-            }
-            cx.notify();
-        }))
+        .on_press(
+            "plugins.fold_plugin",
+            cx.listener(move |ws, _, _, cx| {
+                let turned = &mut ws.plugins.turned;
+                if !turned.remove(&name) {
+                    turned.insert(name.clone());
+                }
+                cx.notify();
+            }),
+        )
 }
 
 /// The pin of a row: whether what it stands for shows in its place.
@@ -183,7 +187,7 @@ fn pin_mark(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_md()
+        .rounded(px(crate::ui::radius::S))
         .cursor_pointer()
         .hover(move |pin| pin.bg(hover))
         .press(hover, cx)
@@ -194,11 +198,14 @@ fn pin_mark(
                 .size(px(14.))
                 .text_color(if pinned { accent } else { muted.opacity(0.6) }),
         )
-        .on_click(cx.listener(move |ws, _, _, cx| {
-            cx.stop_propagation();
-            toggle(ws, cx);
-            cx.notify();
-        }))
+        .on_press(
+            "plugins.pin",
+            cx.listener(move |ws, _, _, cx| {
+                cx.stop_propagation();
+                toggle(ws, cx);
+                cx.notify();
+            }),
+        )
 }
 
 /// What every row shows: an icon, a title, a quiet word at the right and its pin.
@@ -239,7 +246,10 @@ fn row(ws: &Workspace, part: &Part, cx: &mut Context<Workspace>) -> Stateful<Div
         pin,
         cx,
     )
-    .on_click(cx.listener(move |ws, _, _, cx| ws.open_plugin_part(open.clone(), cx)))
+    .on_press(
+        "plugins.open_part",
+        cx.listener(move |ws, _, _, cx| ws.open_plugin_part(open.clone(), cx)),
+    )
 }
 
 /// One button: a click presses it; the pin keeps it in its place. A chat's menu shows
@@ -263,7 +273,8 @@ fn button_row(ws: &Workspace, button: &Button, cx: &mut Context<Workspace>) -> S
         pin,
         cx,
     )
-    .on_click(
+    .on_press(
+        "plugins.press_button",
         cx.listener(move |ws, _, window, cx| ws.press_plugin_button(id.clone(), None, window, cx)),
     )
 }

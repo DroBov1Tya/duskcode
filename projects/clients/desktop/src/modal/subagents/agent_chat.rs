@@ -1,6 +1,7 @@
 //! A subagent's chat, to read: what it was asked, what it said and the steps it took,
 //! live while it works. It is the parent chat's to steer, so there is no composer.
 
+use crate::ui::Reported;
 use dusk_protocol::thread::AgentState;
 use gpui_kit::{
     component::{
@@ -58,7 +59,12 @@ impl Default for AgentList {
     }
 }
 
-pub fn render(ws: &mut Workspace, agent: &str, cx: &mut Context<Workspace>) -> Div {
+pub fn render(
+    ws: &mut Workspace,
+    agent: &str,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Div {
     let mut column = div().flex_1().min_h_0().flex().flex_col();
     column = column.children(head(ws, agent, cx).map(|head| div().px_5().pt_5().child(head)));
     let shown = ws.shown.as_deref().unwrap_or_default();
@@ -100,6 +106,8 @@ pub fn render(ws: &mut Workspace, agent: &str, cx: &mut Context<Workspace>) -> D
     }
     state.key = Some(key);
     let list_state = state.list.clone();
+    let top_fade =
+        crate::pages::chat::top_fade("agent-chat-top-fade", Some(&list_state), window, cx);
     let to_end = crate::pages::chat::to_end_button(
         "agent-chat-to-bottom",
         &list_state,
@@ -125,6 +133,7 @@ pub fn render(ws: &mut Workspace, agent: &str, cx: &mut Context<Workspace>) -> D
                 )
                 .size_full(),
             )
+            .children(top_fade)
             .children(to_end),
     )
 }
@@ -147,6 +156,7 @@ fn rows(chat: &Log) -> Vec<Row> {
                     span: None,
                     spent: None,
                     live: false,
+                    turn: false,
                 });
             }
             continue;
@@ -238,7 +248,11 @@ fn agent_item(
                 .meta()
                 .text_color(muted)
                 .child(activity::mark(&work, cx))
-                .child(div().min_w_0().truncate().child(activity::words(&work, cx)))
+                .child(activity::with_tip(
+                    SharedString::from(format!("agent-working-{agent}")),
+                    &work,
+                    div().min_w_0().truncate().child(activity::words(&work, cx)),
+                ))
                 .into_any_element();
         }
     };
@@ -257,7 +271,7 @@ fn agent_item(
             .group(group.clone())
             .px_3()
             .py_2()
-            .rounded_lg()
+            .rounded(px(crate::ui::radius::M))
             .bg(surface)
             .small()
             .child(texts.message(key("asked"), at, text, cx))
@@ -356,7 +370,7 @@ fn agent_item(
             .child(copy(text, cx))
             .px_3()
             .py_2()
-            .rounded_lg()
+            .rounded(px(crate::ui::radius::M))
             .bg(danger.opacity(0.1))
             .small()
             .text_color(danger)
@@ -403,14 +417,20 @@ fn head(ws: &Workspace, agent: &str, cx: &mut Context<Workspace>) -> Option<Div>
                 .danger()
                 .label("Stop")
                 .tooltip("Stop this agent; the others go on")
-                .on_click(cx.listener(move |ws, _, _, cx| ws.stop_agent(&id, cx)))
+                .on_press(
+                    "subagents.stop",
+                    cx.listener(move |ws, _, _, cx| ws.stop_agent(&id, cx)),
+                )
         } else {
             Button::new("agent-chat-clear")
                 .fit(Height::Compact)
                 .ghost()
                 .label("Clear")
                 .tooltip("Take it off the list of subagents")
-                .on_click(cx.listener(move |ws, _, _, cx| ws.clear_agents(Some(&id), cx)))
+                .on_press(
+                    "subagents.clear",
+                    cx.listener(move |ws, _, _, cx| ws.clear_agents(Some(&id), cx)),
+                )
         }
     });
     Some(

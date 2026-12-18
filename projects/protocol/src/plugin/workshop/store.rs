@@ -10,7 +10,8 @@ use crate::plugin::{Client, Os};
 pub const OFFICIAL_SOURCE: &str = "official";
 /// The source of plugins found here that no source installed.
 pub const LOCAL_SOURCE: &str = "local";
-/// The categories a listing may be filed under, in the order a client offers them.
+/// The topics a listing names in its `categories`, in the order a client offers them; a
+/// list may name others, which a client shows as they are.
 pub const CATEGORIES: [&str; 12] = [
     "coding",
     "review",
@@ -35,7 +36,8 @@ pub struct Listing {
     pub description: String,
     /// All when empty.
     pub platforms: Vec<Os>,
-    /// All when empty.
+    /// The clients it is for; all when empty, the desktop app alone for an interface.
+    #[serde(deserialize_with = "crate::plugin::known_clients")]
     pub clients: Vec<Client>,
     /// What it may do, one line each, as the user is asked before it is installed: first
     /// one line per `programs`, then one per `connectors`, then what else it may reach.
@@ -54,7 +56,9 @@ pub struct Listing {
     pub source: String,
     #[serde(default)]
     pub kind: Kind,
-    /// Lower case, `a-z0-9-`; empty when the list gives none.
+    /// Its primary Workshop category, one of `TAXONOMY` or a word this build does not
+    /// know, which a client files under Other; lower case, `a-z0-9-`; empty when the list
+    /// gives none.
     #[serde(default)]
     pub category: String,
     #[serde(default)]
@@ -98,7 +102,8 @@ pub struct Listing {
     /// already has.
     #[serde(default)]
     pub origin: Option<String>,
-    /// One to three of `CATEGORIES`; empty when the list gives none.
+    /// Its topics: one to three of `CATEGORIES`, or words this build does not know, shown
+    /// as they are; empty when the list gives none.
     #[serde(default)]
     pub categories: Vec<String>,
     /// Another source offers the same name; a client warns, since a mirror may copy a
@@ -129,9 +134,51 @@ pub struct Listing {
     /// do is in `permissions`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interface: Option<String>,
+    /// Set when this duskcode cannot read or offer it: shown, never installed or updated.
+    /// `unfit` then carries the same words, so a client before it disables Install too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incompatible: Option<Incompatibility>,
+}
+
+/// Why a listing is not compatible with this duskcode, as well as its list tells.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Incompatibility {
+    /// It uses something this duskcode does not know, or asks for a newer one.
+    NeedsUpdate,
+    /// It uses something this duskcode no longer supports.
+    Outdated,
+    /// It cannot be read, and nothing says which of the two.
+    Unknown,
+}
+
+impl Incompatibility {
+    /// The word on its card.
+    pub const BADGE: &str = "Not compatible";
+
+    /// How every client says it, in the details and as Install's hint.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::NeedsUpdate => {
+                "Not compatible with this version of Dusk Code. Update Dusk Code to install it."
+            }
+            Self::Outdated => {
+                "Not compatible with this version of Dusk Code. This plugin is outdated."
+            }
+            Self::Unknown => {
+                "Not compatible with this version of Dusk Code. Update Dusk Code, or the plugin is outdated."
+            }
+        }
+    }
 }
 
 impl Listing {
+    /// Whether it is for `client`, and so shows in that client's Workshop.
+    pub fn supports(&self, client: Client) -> bool {
+        crate::plugin::supports(&self.clients, self.interface.is_some(), client)
+    }
+
     /// How every client words the count of installs, as "1.2k installs".
     pub fn installs_label(&self) -> Option<String> {
         let count = self.installs?;

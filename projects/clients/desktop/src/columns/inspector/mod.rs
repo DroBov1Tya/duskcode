@@ -1,8 +1,9 @@
 //! The right column, the engineering side, as modules stacked one under another like
-//! the TUI's sidebar: where the chat works, its context, what it wrote, the project's
-//! git and files, and the chat's todo list, subagents and background jobs. Each module
+//! the TUI's sidebar: where the chat works, its context, what it wrote and changed, the
+//! project's files, and the chat's todo list, subagents and background jobs. Each module
 //! folds on its header and is dragged to another place by its grip (see `order`).
 
+mod changes;
 pub mod context;
 mod environment;
 mod files;
@@ -10,11 +11,13 @@ pub mod git;
 pub mod jobs;
 pub mod mascot;
 pub mod order;
+mod outputs;
 pub mod overview;
 pub mod plan;
 mod screenshots;
 mod sources;
 
+use crate::ui::Reported;
 pub use git::{checks, pulls, touched};
 use plan::todo;
 
@@ -93,7 +96,7 @@ fn list(
         .copied()
         .filter(|module| ws.has_content(*module))
         .collect();
-    for module in shown {
+    for (index, module) in shown.into_iter().enumerate() {
         let title = title(module);
         let screen = heavy(ws, module);
         let open = !screen && !ws.folded.contains(&module);
@@ -110,14 +113,14 @@ fn list(
             .mx_2()
             .px_2()
             .py(px(10.))
-            .rounded_lg()
+            .rounded(px(crate::ui::radius::M))
             .cursor_pointer()
             .hover(|header| header.bg(cx.theme().list_hover))
             .focusable_row(cx)
             .child(
                 module_icon(module)
                     .size(px(crate::ui::size::ICON))
-                    .text_color(muted),
+                    .text_color(if open { cx.theme().primary } else { muted }),
             )
             .child(
                 div()
@@ -128,7 +131,7 @@ fn list(
                     .child(
                         div()
                             .body()
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
                             .child(title),
                     )
@@ -156,29 +159,47 @@ fn list(
                     ws.step_module(module, keys.key == "up", cx);
                 }
             }))
-            .on_click(cx.listener(move |ws, _, _, cx| {
-                if screen {
-                    return ws.open_right(module, cx);
-                }
-                if !ws.folded.remove(&module) {
-                    ws.folded.insert(module);
-                } else {
-                    ws.refresh_module(module, cx);
-                }
-                let kept: Vec<String> = ws.folded.iter().map(|m| m.key().to_owned()).collect();
-                crate::ui::theme::change(cx, |prefs| prefs.right_folded = Some(kept));
-                cx.notify();
-            }));
-        let mut section = div().relative().flex().flex_col().child(header);
+            .on_press(
+                "inspector.module",
+                cx.listener(move |ws, _, _, cx| {
+                    if screen {
+                        return ws.open_right(module, cx);
+                    }
+                    if !ws.folded.remove(&module) {
+                        ws.folded.insert(module);
+                    } else {
+                        ws.refresh_module(module, cx);
+                    }
+                    let kept: Vec<String> = ws.folded.iter().map(|m| m.key().to_owned()).collect();
+                    crate::ui::theme::change(cx, |prefs| prefs.right_folded = Some(kept));
+                    cx.notify();
+                }),
+            );
+        let rule = (index > 0).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left_4()
+                .right_4()
+                .h(px(1.))
+                .bg(cx.theme().border.opacity(0.65))
+        });
+        let mut section = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .children(rule)
+            .child(header);
         if open {
             let body = match module {
                 Right::Arbiter => arbiter_summary(ws, cx),
                 Right::Screenshots => screenshots::render(ws, cx),
                 Right::Touched => touched::render(ws, cx),
                 Right::Todo => todo::render(ws, cx),
+                Right::Outputs => outputs::render(ws, cx),
+                Right::Changes => changes::render(ws, cx),
                 Right::Jobs => jobs::render(ws, cx),
                 Right::Sources => sources::render(ws, cx),
-                Right::Git => tall(module, git::render(ws, cx)),
                 Right::Files => tall(module, files::render(ws, cx)),
                 // Heavy modules open as screens, never here.
                 Right::Overview | Right::Team | Right::Plan => div(),
@@ -255,14 +276,17 @@ fn screen_view(
         .pl_1()
         .pr_2()
         .py_1()
-        .rounded_md()
+        .rounded(px(crate::ui::radius::S))
         .small()
         .text_color(muted)
         .cursor_pointer()
         .hover(move |back| back.bg(hover))
         .child(widgets::icon(IconName::ChevronLeft, muted))
         .child("Back")
-        .on_click(cx.listener(|ws, _, _, cx| ws.close_right(cx)));
+        .on_press(
+            "inspector.back",
+            cx.listener(|ws, _, _, cx| ws.close_right(cx)),
+        );
     // The Team and the Overview have a page of their own as well.
     let page: Option<fn(&mut Workspace, &mut Context<Workspace>)> = match module {
         Right::Team => Some(|ws, cx| ws.open_team(cx)),
@@ -278,7 +302,10 @@ fn screen_view(
             .cursor_pointer()
             .hover(|link| link.text_color(cx.theme().foreground))
             .child("Open \u{203A}")
-            .on_click(cx.listener(move |ws, _, _, cx| open(ws, cx)))
+            .on_press(
+                "inspector.open_page",
+                cx.listener(move |ws, _, _, cx| open(ws, cx)),
+            )
     });
     let top = div()
         .flex_none()
@@ -338,12 +365,13 @@ fn title(module: Right) -> &'static str {
         Right::Overview => "Overview",
         Right::Team => "Team",
         Right::Screenshots => "Screenshots",
-        Right::Git => "Changes",
         Right::Files => "Files",
         Right::Touched => "Touched",
         Right::Plan => "Plan",
         Right::Todo => "Todo",
-        Right::Jobs => "Jobs",
+        Right::Outputs => "Outputs",
+        Right::Changes => "Changes",
+        Right::Jobs => "Background tasks",
         Right::Sources => "Sources",
     }
 }
@@ -354,11 +382,12 @@ fn module_icon(module: Right) -> Icon {
         Right::Overview => IconName::LayoutDashboard.into(),
         Right::Team => IconName::Bot.into(),
         Right::Screenshots => IconName::Frame.into(),
-        Right::Git => Icon::default().path(crate::ui::icons::GIT_BRANCH),
         Right::Files => IconName::Folder.into(),
         Right::Touched => IconName::FileText.into(),
         Right::Plan => IconName::Map.into(),
         Right::Todo => IconName::CircleCheck.into(),
+        Right::Outputs => IconName::Inbox.into(),
+        Right::Changes => Icon::default().path(crate::ui::icons::GIT_COMPARE),
         Right::Jobs => IconName::SquareTerminal.into(),
         Right::Sources => IconName::File.into(),
     }
@@ -378,19 +407,6 @@ fn summary(ws: &Workspace, module: Right) -> Option<String> {
             .map(|report| format!("{}% of context", report.total * 100 / report.limit.max(1))),
         Right::Screenshots => chat.map(|chat| {
             dusk_protocol::thread::plural(chat.screenshots().count() as u32, "picture")
-        }),
-        Right::Git => ws.git.as_ref().map(|git| {
-            if git.branch.is_none() && git.branches.is_empty() {
-                return match git.repositories.len() {
-                    1 => "1 repository inside".to_owned(),
-                    count => format!("{count} repositories inside"),
-                };
-            }
-            let branch = git.branch.as_deref().unwrap_or("detached");
-            match git.changes.len() {
-                0 => branch.to_owned(),
-                changes => format!("{branch} \u{00B7} {changes}"),
-            }
         }),
         Right::Files => None,
         // The pinned plan's first line, as its title.
@@ -419,9 +435,17 @@ fn summary(ws: &Workspace, module: Right) -> Option<String> {
             };
             format!("{done} of {all} done")
         }),
+        Right::Outputs => {
+            let count = outputs::outputs(ws).len();
+            (count > 0).then(|| dusk_protocol::thread::plural(count as u32, "file"))
+        }
+        Right::Changes => ws.chat_changes.as_ref().and_then(changes::summary),
         Right::Jobs => {
-            let running = ws.jobs.iter().filter(|job| job.running).count();
-            (running > 0).then(|| format!("{running} running"))
+            let tasks = jobs::background(ws);
+            let running =
+                (!tasks.running.is_empty()).then(|| format!("{} running", tasks.running.len()));
+            let parts: Vec<String> = running.into_iter().chain(tasks.finished_line()).collect();
+            (!parts.is_empty()).then(|| parts.join(" \u{00B7} "))
         }
         Right::Sources => {
             let pinned = ws.sources.iter().filter(|source| source.pinned).count();
@@ -466,12 +490,15 @@ fn arbiter_summary(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
                 .xsmall()
                 .icon(Icon::default().path(crate::ui::icons::MAXIMIZE))
                 .tooltip("Open the full arbiter view")
-                .on_click(cx.listener(|ws, _, _, cx| {
-                    if let Some(thread_id) = ws.shown.clone() {
-                        ws.modal = Some(crate::modal::Modal::Arbiter { thread_id });
-                    }
-                    cx.notify();
-                })),
+                .on_press(
+                    "inspector.open_arbiter",
+                    cx.listener(|ws, _, _, cx| {
+                        if let Some(thread_id) = ws.shown.clone() {
+                            ws.modal = Some(crate::modal::Modal::Arbiter { thread_id });
+                        }
+                        cx.notify();
+                    }),
+                ),
         )
 }
 
@@ -488,17 +515,22 @@ impl Workspace {
             Right::Overview => chat.is_some(),
             Right::Team => crate::pages::team::module::has_content(self),
             Right::Screenshots => chat.is_some_and(|chat| chat.screenshots().next().is_some()),
-            Right::Git => self.git.as_ref().is_some_and(|git| {
-                // Outside a repository it shows the repositories inside the folder.
-                git.branch.is_some() || !git.branches.is_empty() || !git.repositories.is_empty()
-            }),
             Right::Files => self.project.is_some(),
             Right::Touched => !self.touched.is_empty(),
             Right::Plan => plan::has_content(self) && !plan::hidden_by_mode(self),
             Right::Todo => chat.is_some_and(|chat| !chat.tasks.is_empty()),
-            Right::Jobs => !self.jobs.is_empty(),
+            // Its empty line says nothing runs, which is worth seeing in any chat.
+            Right::Outputs | Right::Changes | Right::Jobs => chat.is_some(),
             Right::Sources => !self.sources.is_empty(),
         }
+    }
+
+    /// Whether the project is a repository, or a folder with repositories inside, so the
+    /// full view of the changes has something to show.
+    pub fn has_repository(&self) -> bool {
+        self.git.as_ref().is_some_and(|git| {
+            git.branch.is_some() || !git.branches.is_empty() || !git.repositories.is_empty()
+        })
     }
 
     /// The screen the column shows: one whose module has nothing for this chat, or has
@@ -541,14 +573,19 @@ impl Workspace {
                 self.refresh_module(module, cx);
             }
         }
-        // The repository decides whether the Changes module shows at all, and the footer
-        // names it, so it is read even while its screen is closed.
-        if !self.module_shown(Right::Git) {
-            self.load_git(cx);
-        }
-        // Likewise the jobs: the module shows only when the chat has some.
+        // The repository: the footer names its branch, and the full view of the changes
+        // and the header's way to it follow it.
+        self.load_git(cx);
+        // Likewise the jobs: the module's line counts them while it is folded.
         if !self.module_shown(Right::Jobs) {
             self.load_jobs(cx);
+        }
+        // And what the chat handed over and changed, which their lines count.
+        if !self.module_shown(Right::Outputs) {
+            self.load_chat_outputs(cx);
+        }
+        if !self.module_shown(Right::Changes) {
+            self.load_chat_changes(cx);
         }
         if !self.module_shown(Right::Sources) {
             self.load_sources(cx);
@@ -565,12 +602,13 @@ impl Workspace {
 
     pub fn refresh_module(&mut self, module: Right, cx: &mut Context<Self>) {
         match module {
-            Right::Git => self.load_git(cx),
             Right::Files => self.load_folder(String::new(), cx),
             Right::Overview => {
                 self.load_context(cx);
                 self.load_overview(cx);
             }
+            Right::Outputs => self.load_chat_outputs(cx),
+            Right::Changes => self.load_chat_changes(cx),
             Right::Jobs => self.load_jobs(cx),
             Right::Sources => self.load_sources(cx),
             Right::Plan => self.load_plan(cx),
@@ -614,9 +652,12 @@ fn footer(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
             },
             muted,
         ))
-        .on_click(cx.listener(|_, _, _, cx| {
-            crate::ui::theme::change(cx, |prefs| prefs.footer_open = !prefs.footer_open);
-        }));
+        .on_press(
+            "inspector.fold_footer",
+            cx.listener(|_, _, _, cx| {
+                crate::ui::theme::change(cx, |prefs| prefs.footer_open = !prefs.footer_open);
+            }),
+        );
     let footer = div()
         .flex_none()
         .flex()
@@ -646,12 +687,15 @@ fn footer(ws: &Workspace, cx: &mut Context<Workspace>) -> Div {
                     .cursor_pointer()
                     .hover(|version| version.text_color(cx.theme().foreground))
                     .child(format!("duskcode {}", env!("CARGO_PKG_VERSION")))
-                    .on_click(cx.listener(|ws, _, _, cx| {
-                        ws.center = Center::Settings;
-                        ws.settings_page = SettingsPage::Updates;
-                        ws.load_page(SettingsPage::Updates, cx);
-                        cx.notify();
-                    })),
+                    .on_press(
+                        "inspector.version",
+                        cx.listener(|ws, _, _, cx| {
+                            ws.center = Center::Settings;
+                            ws.settings_page = SettingsPage::Updates;
+                            ws.load_page(SettingsPage::Updates, cx);
+                            cx.notify();
+                        }),
+                    ),
             ),
     ))
 }

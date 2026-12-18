@@ -6,7 +6,7 @@ them, keeps secrets or reads untrusted input is a security flaw, not just a bug.
 ## Reporting a vulnerability
 
 Please do not open a public issue. Report it privately through GitHub's
-[private vulnerability reporting](https://github.com/DroBov1Tya/dusk_code/security/advisories/new)
+[private vulnerability reporting](https://github.com/Dusk-Theory/duskcode/security/advisories/new)
 for this repository, with what you did, what happened and the version (`duskcode --version`).
 
 You can expect an answer within a week. A confirmed flaw is fixed in the next release, and

@@ -39,6 +39,12 @@ pub enum Action {
         key: String,
         value: String,
     },
+    /// Sets a setting of a plugin's manifest; an empty value clears it to its default.
+    SetPluginSetting {
+        plugin: String,
+        key: String,
+        value: Option<String>,
+    },
     /// Reads the store and the skill packs into the Workshop.
     LoadStore,
     /// Installs or updates a plugin from the store at the version the user saw, with the
@@ -55,6 +61,8 @@ pub enum Action {
     UpdateAll,
     /// Switches a skill pack or a skill of one from the Workshop.
     PackSwitch(dusk_protocol::client::Switch, bool),
+    /// Switches an installed plugin, connector, skill or agent on or off from the Workshop.
+    WorkshopSwitch(super::Item, bool),
     Connect {
         kind: ProviderType,
         /// `None` takes the next free `provider-N`.
@@ -232,6 +240,10 @@ pub fn commands() -> impl Iterator<Item = &'static (&'static str, &'static str)>
         (
             "/plugins",
             "the plugins found, to switch on or off; /plugins store [name] installs more",
+        ),
+        (
+            "/workshop",
+            "plugins, connectors, skills and agents to install, remove or switch; F4 too",
         ),
         (
             "/buttons",

@@ -100,6 +100,9 @@ pub fn classify(request: &Request) -> Access<'_> {
             | Store::RemoveSource { .. },
         ) => apart(Area::StoreInstall),
         Request::SystemReport | Request::UsageReport { .. } => apart(Area::System),
+        // Neither reads nor changes anything of the user's: a press is passed on as its id
+        // alone, and a preview reads a public page.
+        Request::Pressed { .. } | Request::LinkPreview { .. } => apart(Area::System),
         Request::Permissions(Permissions::Report) => apart(Area::System),
         // Asking shows a prompt on this machine and a test looks at its screen: what a
         // client that may change the settings may do anyway.
@@ -129,6 +132,7 @@ fn thread(request: &Thread) -> Access<'_> {
         | Thread::LocalUnsent { thread_id }
         | Thread::GetApprovals { thread_id }
         | Thread::Pins { thread_id }
+        | Thread::ResolvePath { thread_id, .. }
         // Showing a chat is reading it, and what it changes is only whether it is read.
         | Thread::Seen { thread_id } => of(Area::ThreadRead, thread_id),
         Thread::Resume { thread_id, .. }
@@ -167,6 +171,8 @@ fn work(request: &Work) -> Access<'_> {
         | Work::Plans { thread_id }
         | Work::ChangedFiles { thread_id }
         | Work::FileChanges { thread_id }
+        | Work::ChatOutputs { thread_id }
+        | Work::ChatChanges { thread_id }
         | Work::PlanTasks { thread_id, .. }
         | Work::Team { thread_id }
         | Work::Overview { thread_id }
@@ -271,6 +277,7 @@ fn settings(request: &Settings) -> Area {
         | Settings::DeleteSecret { .. }
         | Settings::Voice(_)
         | Settings::SetContractPlugin { .. }
+        | Settings::PluginSetting { .. }
         | Settings::PluginSecret { .. } => Area::Settings,
     }
 }

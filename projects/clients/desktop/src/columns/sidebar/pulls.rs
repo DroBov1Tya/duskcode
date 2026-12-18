@@ -5,6 +5,7 @@
 //! forge. A row of the card opens the pull request's page. The core keeps the list
 //! (`Thread::pulls`); nothing is read here.
 
+use crate::ui::Reported;
 use std::time::Duration;
 
 use dusk_protocol::{
@@ -141,7 +142,7 @@ fn card(id: &SharedString, pulls: &[ThreadPull], window: &mut Window, cx: &mut A
 }
 
 /// The title over the state, the repository and number, and the size.
-fn row(index: usize, repository: &str, pull: &PullStatus, cx: &App) -> Stateful<Div> {
+pub fn row(index: usize, repository: &str, pull: &PullStatus, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     let color = state_color(pull.state, cx);
     let facts = div()
@@ -183,12 +184,14 @@ fn row(index: usize, repository: &str, pull: &PullStatus, cx: &App) -> Stateful<
         .child(facts)
         .when_none(&url, |row| row.cursor_default())
         .when_some(url, |row, url| {
-            row.on_click(move |_, _, cx: &mut App| cx.open_url(&url))
+            row.on_press("sidebar.open_pull", move |_, _, cx: &mut App| {
+                cx.open_url(&url)
+            })
         })
 }
 
 /// One not read yet: its number and repository, its state unknown, its page when known.
-fn unread_row(index: usize, kept: &ThreadPull, cx: &App) -> Stateful<Div> {
+pub fn unread_row(index: usize, kept: &ThreadPull, cx: &App) -> Stateful<Div> {
     let muted = cx.theme().muted_foreground;
     let facts = div()
         .flex()
@@ -235,7 +238,9 @@ fn unread_row(index: usize, kept: &ThreadPull, cx: &App) -> Stateful<Div> {
         .child(facts)
         .when_none(&url, |row| row.cursor_default())
         .when_some(url, |row, url| {
-            row.on_click(move |_, _, cx: &mut App| cx.open_url(&url))
+            row.on_press("sidebar.open_pull", move |_, _, cx: &mut App| {
+                cx.open_url(&url)
+            })
         })
 }
 

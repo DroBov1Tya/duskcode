@@ -5,7 +5,9 @@
 pub(super) mod commands;
 
 mod attach;
+mod caret;
 mod drafts;
+mod lists;
 mod marks;
 mod mention;
 mod send;
@@ -17,7 +19,8 @@ pub use marks::{AGENTS_BUTTON, SIDE_MARK, agents_button, mic_button};
 pub use suggest::{PLACEHOLDER, show_suggestion};
 
 use crate::ui::Type;
-use crate::ui::elevation::{Elevation, Level, shadows};
+use crate::ui::elevation::{Level, shadows};
+use dusk_protocol::text::ListKey;
 use gpui_kit::{
     component::{
         ActiveTheme,
@@ -150,13 +153,17 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
     let hint = suggest::tab_hint(ws, cx);
     // Written in, the box takes on a soft glow that comes and goes over a moment; its edge
     // keeps the plain border, so nothing lights up by itself.
-    let lit = crate::ui::motion::toward(
-        "composer-lit",
-        if writing { 1. } else { 0. },
-        LIGHT,
-        window,
-        cx,
-    );
+    let lit = if ws.status.composer_glow {
+        crate::ui::motion::toward(
+            "composer-lit",
+            if writing { 1. } else { 0. },
+            LIGHT,
+            window,
+            cx,
+        )
+    } else {
+        0.
+    };
     let edge = cx.theme().border;
     let band = panel::panel(ws, edge, window, cx);
     let tab = panel::tab(ws, edge, window, cx);
@@ -169,7 +176,7 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
         lift.retain(|shadow| !shadow.inset);
     }
     // The glow is the user's to switch off (`appearance.composer_glow`).
-    if ws.status.composer_glow && lit > 0. {
+    if lit > 0. {
         lift.push(BoxShadow {
             color: accent.opacity(0.14 * lit),
             offset: point(px(0.), px(0.)),
@@ -181,13 +188,22 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
     let card = div()
         .flex()
         .flex_col()
-        .rounded_2xl()
+        .rounded(px(crate::ui::radius::XL))
         .when(band.is_some(), |card| card.rounded_t_none())
-        .elevation(Level::Raised, cx)
-        .border_color(edge)
+        .border_1()
+        .border_color(transparent_black())
         .shadow(lift)
         .relative()
-        .children(mentions.map(crate::ui::widgets::on_top))
+        .child(
+            crate::ui::smooth::Shape::Composer {
+                joined: band.is_some(),
+            }
+            .surface(cx.theme().muted, cx.theme().muted.blend(edge)),
+        )
+        // Menus fade in and settle as they open.
+        .children(mentions.map(|menu| {
+            crate::ui::widgets::on_top(crate::ui::widgets::appear("composer-menu-in", menu))
+        }))
         .children(chips)
         .child(
             div()
@@ -216,11 +232,12 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
     // The box is as wide as the text column; the side columns stand in the room beside it.
     div()
         .relative()
-        .pt_2()
+        .pt(px(5.))
         .max_w(px(WIDTH + 2. * MARGIN))
         .mx_auto()
         .w_full()
-        .children(queued)
+        // Queued messages slide in over the box as the first is queued.
+        .children(queued.map(|queued| crate::ui::widgets::unfold("queued-in", queued)))
         .child(
             div()
                 .flex()
@@ -238,13 +255,17 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                             // The panel, when open, stands on the card and takes its upper
                             // edge; the tab stands on whichever is on top.
                             // Its room is padding, so the pointer on the tab is still
-                            // over the box and the tab stays while it is reached for.
+                            // over the box and the tab stays while it is reached for. The
+                            // room reaches up over the transcript's foot, so the text
+                            // above the box still reads down to its edge.
                             div()
                                 .id("composer-stack")
                                 .relative()
                                 .flex()
                                 .flex_col()
-                                .when(tab.is_some(), |stack| stack.pt(px(panel::TAB.1 - 1.)))
+                                .when(tab.is_some(), |stack| {
+                                    stack.pt(px(panel::TAB.1 - 1.)).mt(px(1. - panel::TAB.1))
+                                })
                                 .on_hover(cx.listener(|ws, hovered: &bool, _, cx| {
                                     ws.dock.box_hovered = *hovered;
                                     ws.dock.tab_seen |= *hovered;
@@ -271,7 +292,9 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                 // is sent.
                 .child(side().children(side_right)),
         )
-        .children(attach.map(crate::ui::widgets::on_top))
+        .children(attach.map(|menu| {
+            crate::ui::widgets::on_top(crate::ui::widgets::appear("attach-menu-in", menu))
+        }))
         // Files copied in the file manager arrive as files, not as their names.
         .capture_action(cx.listener(|ws, _: &Paste, _, cx| {
             let Some(item) = cx.read_from_clipboard() else {
@@ -333,6 +356,25 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                 if ws.edit_last_pending(cx) {
                     cx.stop_propagation();
                 }
+            } else if matches!(keys.key.as_str(), "up" | "down")
+                && !keys.modifiers.modified()
+                && caret::to_edge(&ws.composer, keys.key == "down", cx)
+            {
+                // Down on the last row goes to the end of the text, Up on the first row
+                // to its start; elsewhere the arrows keep moving by rows.
+                cx.stop_propagation();
+            } else if let Some(key) = lists::list_key(keys)
+                && key != ListKey::Indent
+                && ws.list_edit(key, window, cx)
+            {
+                // A list line took the key: the next item, a level out, or its marker gone.
+                cx.stop_propagation();
+            } else if suggest::takes_right(&keys.key, keys.modifiers.modified())
+                && ws.accept_suggestion(window, cx)
+            {
+                // Right over the empty box with a suggestion is Tab's alias; anywhere
+                // else it is the caret's.
+                cx.stop_propagation();
             } else if keys.key == "tab" && !keys.modifiers.shift && !keys.modifiers.control {
                 cx.stop_propagation();
                 // Over a mention or a command, Tab completes it, as in the TUI; over the
@@ -343,6 +385,8 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                     ws.complete_mention(name, cx);
                 } else if let Some((name, _)) = ws.command_matches(cx).first().copied() {
                     ws.complete_command(name, window, cx);
+                } else if ws.list_edit(ListKey::Indent, window, cx) {
+                    // A list line took Tab in a level.
                 } else {
                     ws.next_mode(cx);
                 }

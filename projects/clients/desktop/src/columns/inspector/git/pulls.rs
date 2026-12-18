@@ -1,8 +1,9 @@
-//! The pull requests under the Changes module: a state icon, the title, the repository
-//! with the number and the lines, and the checks as a pill of a dot and a count. The core
-//! reads them, keeps them fresh while the project is shown, and says when they change; a
+//! The pull requests on the full view of the changes, under the branch: a state icon,
+//! the title, the repository with the number and the lines, and the checks as a pill of a
+//! dot and a count. The core reads them, keeps them fresh while the project is shown, and says when they change; a
 //! row opens its page, its pill opens the checks.
 
+use crate::ui::Reported;
 use std::collections::HashMap;
 
 use dusk_protocol::project::{CheckState, Checks, Forge, PullState, PullStatus, RepositoryStatus};
@@ -76,7 +77,7 @@ fn sign_in_line(host: &str, hint: &str, cx: &App) -> Div {
                 .min_w_0()
                 .truncate()
                 .px_1p5()
-                .rounded_md()
+                .rounded(px(crate::ui::radius::S))
                 .bg(theme.muted)
                 .font_family(mono)
                 .child(hint.to_owned()),
@@ -136,7 +137,7 @@ fn row(
                         .when_some(pill, |line, pill| line.child(div().flex_1()).child(pill)),
                 ),
         )
-        .on_click(move |_, _, cx| {
+        .on_press("inspector.open_pull", move |_, _, cx| {
             // The core gives https links only; anything else is not opened.
             if url.starts_with("https://") || url.starts_with("http://") {
                 cx.open_url(&url);

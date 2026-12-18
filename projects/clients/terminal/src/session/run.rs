@@ -189,8 +189,10 @@ pub async fn run(
             app.plugins = status
                 .plugins
                 .iter()
+                .filter(|plugin| plugin.supports(dusk_protocol::plugin::Client::Tui))
                 .cloned()
                 .map(|plugin| crate::app::PluginRow {
+                    label: plugin.label().to_owned(),
                     name: plugin.name,
                     version: plugin.version,
                     duskcode_version: plugin.duskcode_version,
@@ -199,6 +201,11 @@ pub async fn run(
                     parts: plugin.parts,
                     note: plugin.problem,
                     secrets: plugin.secrets,
+                    fields: plugin
+                        .fields
+                        .into_iter()
+                        .map(|field| (field.key, field.value))
+                        .collect(),
                 })
                 .collect();
         }

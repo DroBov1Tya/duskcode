@@ -3,7 +3,7 @@
 # the binary. Needs the wasm32 target and trunk; both are installed here when missing.
 set -euo pipefail
 
-TRUNK_VERSION=0.21.14
+TRUNK_VERSION=0.22.2
 # The version the lockfile resolves; trunk takes this one from PATH instead of fetching a
 # prebuilt binary, which needs a newer glibc than some Linux runners have.
 WASM_BINDGEN_VERSION=0.2.130

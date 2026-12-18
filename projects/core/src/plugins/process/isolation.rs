@@ -2,7 +2,8 @@
 //! It gets a bare environment, so no key of the user's set in the core's environment
 //! reaches it, and it runs confined by the system:
 //!
-//! - it writes only in its data folder and the temporary folders;
+//! - it writes only in its data folder, the temporary folders and the folders it names
+//!   to write;
 //! - the config folder, where the keys, the vault's copy and other plugins are, is
 //!   closed, but for its own folder (read-only) and its data folder;
 //! - the keychain is closed;
@@ -14,7 +15,8 @@
 //!   own whose only socket is the broker's (Landlock cannot keep a program to one
 //!   address); where this Linux cannot make one, the plugin does not start;
 //! - it starts only the system's programs, its own and the ones it names; `xcrun` brings
-//!   the developer tools of Xcode it starts;
+//!   the developer tools of Xcode it starts, and `connector:<name>` the program of that
+//!   installed release connector;
 //! - it connects to the Unix sockets only in the folders it names.
 //!
 //! When the system cannot confine it, it does not start.
@@ -29,9 +31,9 @@ use anyhow::{Context, Result, ensure};
 use dusk_protocol::plugin::{Permissions, ProjectAccess};
 use tokio::process::Command;
 
-use super::super::broker::Broker;
 #[cfg(target_os = "linux")]
 use super::super::broker::Gate;
+use super::super::broker::{Broker, Lent};
 use crate::{
     init::paths::{Paths, expand_home},
     platform::{self, Confinement, Network},
@@ -62,6 +64,8 @@ pub struct Isolation {
     /// Its variables, its settings among them: never logged.
     env: Vec<(String, String)>,
     confinement: Confinement,
+    /// Where the core lends its broker a key for one call; none without a broker.
+    lent: Option<Lent>,
     /// The broker as served in each program's own network namespace.
     #[cfg(target_os = "linux")]
     gate: Option<Gate>,
@@ -142,6 +146,19 @@ impl Isolation {
             );
             reopened.push(path);
         }
+        let mut written = Vec::new();
+        for wanted in &permissions.write {
+            // A folder that is not there is not written.
+            let Ok(path) = expand_home(wanted).canonicalize() else {
+                continue;
+            };
+            ensure!(
+                !path.starts_with(&config_root) && !config_root.starts_with(&path),
+                "a plugin may not write in duskcode's config folder: {wanted}"
+            );
+            reopened.push(path.clone());
+            written.push(path);
+        }
         let mut sockets = Vec::new();
         for wanted in &permissions.sockets {
             let Ok(path) = expand_home(wanted).canonicalize() else {
@@ -190,12 +207,21 @@ impl Isolation {
         let _ = contract;
         let mut programs = vec![folder.clone()];
         for name in &permissions.exec {
+            // An installed release connector's program: every tag of it, read-only.
+            if let Some(connector) = dusk_protocol::plugin::connector_program(name) {
+                if let Ok(path) = paths.connectors_root().join(connector).canonicalize() {
+                    reopened.push(path.clone());
+                    programs.push(path);
+                }
+                continue;
+            }
             programs.extend(locate(name));
             if name == "xcrun" {
                 programs.extend(platform::developer_tools());
             }
         }
         let mut writable = vec![data.clone()];
+        writable.extend(written);
         writable.extend(platform::temp_folders());
         if let Some(broker) = broker {
             match network {
@@ -224,9 +250,15 @@ impl Isolation {
                 listed: Vec::new(),
                 every_file_right: false,
             },
+            lent: broker.map(Broker::lent),
             #[cfg(target_os = "linux")]
             gate,
         })
+    }
+
+    /// Where its broker takes a key lent for one call; none when it cannot connect.
+    pub fn lent(&self) -> Option<&Lent> {
+        self.lent.as_ref()
     }
 
     /// The same for the plugin's interface program, which opens a window of its own.
@@ -755,6 +787,72 @@ mod tests {
         }
     }
 
+    /// A folder named in `write` takes files and one beside it does not; a connector's
+    /// program named in `exec` runs although the connectors' folder is closed.
+    #[tokio::test]
+    async fn a_program_writes_its_folders_and_runs_its_connector() {
+        if !platform::sandbox_available() {
+            eprintln!("no sandbox on this system; skipped");
+            return;
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/isolation-tests")
+            .join(format!("write_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths::new(root.join("config"), root.join("workspace"));
+        let folder = paths.rules_root().join("plugins/p");
+        let data = paths.config_root().join("plugin-data/p");
+        let (open, closed) = (root.join("memory"), root.join("other"));
+        let program = paths.connectors_root().join("memory/v1/memory");
+        for dir in [
+            &folder,
+            &data,
+            &open,
+            &closed,
+            &program.parent().unwrap().to_owned(),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(&program, "#!/bin/sh\necho remembered\n").unwrap();
+        std::fs::set_permissions(
+            &program,
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        let permissions = Permissions {
+            exec: vec!["connector:memory".to_owned()],
+            write: vec![open.display().to_string()],
+            ..Permissions::default()
+        };
+        let isolation =
+            Isolation::new(&paths, &folder, &data, &permissions, Vec::new(), None).unwrap();
+        let shell = |line: String| {
+            let mut command = isolation
+                .command(&["/bin/sh".to_owned(), "-c".to_owned(), line])
+                .unwrap();
+            async move { command.output().await.unwrap() }
+        };
+        let open_file = open.canonicalize().unwrap().join("f");
+        assert!(
+            shell(format!("echo x > '{}'", open_file.display()))
+                .await
+                .status
+                .success()
+        );
+        assert!(open_file.is_file());
+        let closed_file = closed.canonicalize().unwrap().join("f");
+        assert!(
+            !shell(format!("echo x > '{}'", closed_file.display()))
+                .await
+                .status
+                .success()
+        );
+        assert!(!closed_file.exists());
+        let ran = shell(format!("'{}'", program.canonicalize().unwrap().display())).await;
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "remembered\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A project, another project outside home, gh's config and a second plugin, all
     /// under a root kept out of the temporary folders: those stay writable for every
     /// plugin, so a folder in them could not be closed.
@@ -1013,7 +1111,9 @@ mod tests {
         let origins = vec![Origin::parse("https://api.github.com").unwrap()];
         let broker = Broker::start(Policy::new(new_token().unwrap(), origins, Vec::new())).unwrap();
         let permissions = Permissions {
-            network: vec!["https://api.github.com".into()],
+            network: vec![dusk_protocol::plugin::Network::Origin(
+                "https://api.github.com".into(),
+            )],
             ..reads_project()
         };
         let Some(setup) = call_setup("call-network", permissions, Some(&broker)) else {
@@ -1052,7 +1152,7 @@ mod tests {
         policy.public_only = false;
         let broker = Broker::start(policy).unwrap();
         let permissions = Permissions {
-            network: vec![origin],
+            network: vec![dusk_protocol::plugin::Network::Origin(origin)],
             ..reads_project()
         };
         if !platform::netns::available() {

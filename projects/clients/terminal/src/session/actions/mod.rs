@@ -73,6 +73,9 @@ pub async fn apply(
         Action::SetPluginSecret { plugin, key, value } => {
             settings::set_plugin_secret(client, app, plugin, key, value).await
         }
+        Action::SetPluginSetting { plugin, key, value } => {
+            settings::set_plugin_setting(client, app, plugin, key, value).await
+        }
         Action::LoadStore => store::load(client, app, terminal).await?,
         Action::InstallPlugin(listing, sha256) => {
             store::install(client, app, terminal, &listing, sha256.as_deref()).await?
@@ -81,6 +84,7 @@ pub async fn apply(
         Action::RemovePlugin(name) => store::remove(client, app, terminal, name).await?,
         Action::UpdateAll => store::update_all(client, app, terminal).await?,
         Action::PackSwitch(switch, on) => store::switch(client, app, switch, on).await,
+        Action::WorkshopSwitch(item, on) => store::switch_item(client, app, item, on).await,
         Action::Send(text) => send(client, app, open, text, false).await,
         Action::Approve {
             thread_id,

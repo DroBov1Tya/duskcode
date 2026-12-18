@@ -196,7 +196,7 @@ pub(crate) fn system_motion(reduced: bool, cx: &mut App) {
 
 fn apply(cx: &mut App) {
     let prefs = prefs(cx).clone();
-    let palette = themes::find(&prefs.theme);
+    let palette = desktop(themes::find(&prefs.theme));
     let config: ThemeConfig = match serde_json::from_value(config(palette, &prefs)) {
         Ok(config) => config,
         Err(error) => {
@@ -213,15 +213,38 @@ fn apply(cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Neutral graphite around the warmer messages in the desktop window.
+/// Leave the shared terminal colours and all other themes as chosen.
+pub fn desktop(p: &'static Palette) -> &'static Palette {
+    static DUSK: Palette = Palette {
+        background: "#181923",
+        panel: "#12131c",
+        surface: "#222431",
+        raised: "#2c2e3e",
+        band: "#1e202d",
+        foreground: "#ece9e5",
+        muted: "#a2a4b8",
+        accent: "#f2b681",
+        identity: Some("#aca0ec"),
+        ..THEMES[0]
+    };
+    if p.id == themes::DEFAULT { &DUSK } else { p }
+}
+
 /// The palette in use.
 pub fn palette(cx: &App) -> &'static Palette {
-    themes::find(&prefs(cx).theme)
+    desktop(themes::find(&prefs(cx).theme))
+}
+
+/// Fill of a sent message, before selection is painted over it.
+pub fn sent_fill(background: Hsla, accent: Hsla, dark: bool) -> Hsla {
+    background.blend(accent.opacity(if dark { 0.19 } else { 0.14 }))
 }
 
 /// How much of the accent lies over selected text in a field or a message, as two hex
 /// digits of alpha: enough to see the selection on every surface, and light enough that
 /// the words under it stay the page's own.
-const SELECTED_TEXT: &str = "40";
+const SELECTED_TEXT: &str = "4d";
 /// The same for a terminal's cells, denser: its letters come in sixteen colors, and a
 /// selection has to hold them all apart from the screen.
 const SELECTED_CELLS: f32 = 0.33;
@@ -416,8 +439,8 @@ fn config(p: &Palette, prefs: &Prefs) -> Value {
     let mut config = json!({
         "name": p.name,
         "mode": if p.dark { "dark" } else { "light" },
-        "radius": 8,
-        "radius.lg": 12,
+        "radius": super::radius::M as u32,
+        "radius.lg": super::radius::L as u32,
         "shadow": !p.dark,
         "font.size": prefs.font_size,
         "mono_font.size": prefs.mono_size,
@@ -453,7 +476,7 @@ mod tests {
     #[test]
     fn every_theme_loads_and_selected_text_stands_out_of_every_surface() {
         let alpha = f32::from(u8::from_str_radix(SELECTED_TEXT, 16).unwrap()) / 255.;
-        for p in THEMES {
+        for p in THEMES.iter().map(super::desktop) {
             let config = config(p, &Prefs::default());
             assert!(
                 serde_json::from_value::<ThemeConfig>(config).is_ok(),
@@ -481,8 +504,24 @@ mod tests {
     }
 
     #[test]
+    fn dusk_message_text_reads_with_and_without_selection() {
+        let p = super::desktop(themes::find(themes::DEFAULT));
+        let accent = super::hex(p.accent);
+        let bubble = super::sent_fill(super::hex(p.background), accent, p.dark);
+        let alpha = f32::from(u8::from_str_radix(SELECTED_TEXT, 16).unwrap()) / 255.;
+        let text = luminance(super::hex(p.foreground).into());
+        for fill in [bubble, bubble.blend(accent.opacity(alpha))] {
+            let contrast = (text + 0.05) / (luminance(fill.into()) + 0.05);
+            assert!(contrast >= 4.5, "sent text contrast {contrast}");
+        }
+    }
+
+    #[test]
     fn the_default_keeps_its_solid_danger_button() {
-        let config = config(themes::find(themes::DEFAULT), &Prefs::default());
+        let config = config(
+            super::desktop(themes::find(themes::DEFAULT)),
+            &Prefs::default(),
+        );
         let colors = &config["colors"];
         assert_eq!(colors["button.danger.background"], "#db7b83");
         assert_eq!(colors["button.danger.foreground"], "#13131f");

@@ -21,7 +21,7 @@ use crate::{
 };
 
 const CONFIG_TEMPLATE: &str = "\
-# dusk_code provider settings. Keep this file private.
+# duskcode provider settings. Keep this file private.
 # Add a provider when you are ready to connect, for example:
 #
 # providers:

@@ -10,7 +10,8 @@ pub mod connectors;
 pub mod contents;
 pub(super) mod gallery;
 
-use dusk_protocol::plugin::{Client, Kind, Listing};
+use crate::ui::Reported;
+use dusk_protocol::plugin::{Client, Filed, Kind, Listing};
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, IconName,
@@ -94,8 +95,8 @@ pub fn render(
         .child(header(ws, listing, main_w, cx));
     let shown = shown_tabs(listing);
     let tab = if shown.len() > 1 {
-        main = main.child(tabs(listing, &shown, ws.workshop.tab, cx));
-        Some(ws.workshop.tab).filter(|tab| shown.contains(tab))
+        main = main.child(tabs(listing, &shown, ws.workshop.detail_tab, cx));
+        Some(ws.workshop.detail_tab).filter(|tab| shown.contains(tab))
     } else {
         None
     };
@@ -106,6 +107,7 @@ pub fn render(
                 main = main.child(gallery);
             }
             main.child(about(listing, cx))
+                .children(more_in(ws, listing, main_w, cx))
         }
         Tab::Contents => main.child(contents::render(ws, listing, main_w, cx)),
         Tab::Skills => main.child(skills(ws, listing, cx)),
@@ -162,15 +164,16 @@ fn tabs(listing: &Listing, shown: &[Tab], open: Tab, cx: &mut Context<Workspace>
         let id = SharedString::from(format!("detail-tab-{}", this.label().to_lowercase()));
         let listing = listing.clone();
         row = row.child(
-            controls::text_choice(id, this.label(), open == this, cx).on_click(cx.listener(
-                move |ws, _, _, cx| {
-                    ws.workshop.tab = this;
+            controls::text_choice(id, this.label(), open == this, cx).on_press(
+                "workshop.detail_tab",
+                cx.listener(move |ws, _, _, cx| {
+                    ws.workshop.detail_tab = this;
                     if this == Tab::Contents {
                         ws.open_contents(&listing, cx);
                     }
                     cx.notify();
-                },
-            )),
+                }),
+            ),
         );
     }
     row
@@ -194,10 +197,13 @@ fn skills(ws: &Workspace, listing: &Listing, cx: &mut Context<Workspace>) -> Div
             Button::new("detail-pack-page")
                 .link()
                 .label("Open the pack's page")
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.workshop.pack = Some(opened.clone());
-                    ws.close_modal(cx);
-                })),
+                .on_press(
+                    "workshop.open_pack",
+                    cx.listener(move |ws, _, _, cx| {
+                        ws.workshop.pack = Some(opened.clone());
+                        ws.close_modal(cx);
+                    }),
+                ),
         ),
     )
 }
@@ -269,6 +275,51 @@ fn marks(listing: &Listing, cx: &App) -> Div {
     row
 }
 
+/// How many others of its category the window offers.
+const MORE: usize = 4;
+
+/// "More in <category>": others filed with it, each opening its own window; none when
+/// it is alone there.
+fn more_in(
+    ws: &Workspace,
+    listing: &Listing,
+    width: f32,
+    cx: &mut Context<Workspace>,
+) -> Option<Div> {
+    let filed = Filed::of(listing);
+    let others: Vec<&Listing> = ws
+        .workshop
+        .listings
+        .iter()
+        .flatten()
+        .filter(|other| Filed::of(other) == filed)
+        .filter(|other| !(other.source == listing.source && other.name == listing.name))
+        .take(MORE)
+        .collect();
+    if others.is_empty() {
+        return None;
+    }
+    let row = super::rows::column(width);
+    Some(
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(size::GAP_XS))
+            .child(
+                div()
+                    .body()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("More in {}", filed.label())),
+            )
+            .child(super::rows::columns(
+                others
+                    .into_iter()
+                    .map(|other| super::rows::catalog(ws, other, "detail-more", row, cx))
+                    .collect::<Vec<_>>(),
+            )),
+    )
+}
+
 /// The full description, its line breaks kept.
 fn about(listing: &Listing, cx: &App) -> Div {
     div()
@@ -298,7 +349,7 @@ fn side(ws: &Workspace, listing: &Listing, cx: &mut Context<Workspace>) -> Div {
         .flex_none()
         .gap(px(size::GAP_XL))
         .child(action(ws, listing, cx));
-    let headless = !listing.clients.is_empty() && !listing.clients.contains(&Client::Gui);
+    let headless = !listing.supports(Client::Gui);
     let notes = [
         listing.clash.then(|| {
             (
@@ -341,7 +392,10 @@ fn side(ws: &Workspace, listing: &Listing, cx: &mut Context<Workspace>) -> Div {
         (Kind::Plugin, false) => listing.permissions.clone(),
         _ => vec!["Nothing: it is text the model reads; it runs nothing".to_owned()],
     };
-    column = column.child(list("What it may access", access, cx));
+    // What a listing this duskcode cannot read asks for is not known.
+    if listing.incompatible.is_none() {
+        column = column.child(list("What it may access", access, cx));
+    }
     column
         .child(origin(listing, cx))
         .child(details(listing, cx))
@@ -359,13 +413,17 @@ fn action(ws: &Workspace, listing: &Listing, cx: &mut Context<Workspace>) -> Div
         &listing.update,
     ) {
         (Some(doing), _, _) => {
-            block = block.child(actions::busy(listing, doing).h(px(ACTION)).w_full());
+            block = block.child(
+                actions::busy(listing, "detail", doing)
+                    .h(px(ACTION))
+                    .w_full(),
+            );
             false
         }
         (None, None, _) => {
             let label = if failed { "Retry" } else { "Install" };
             block = block.child(
-                actions::install(listing, label.into(), true, cx)
+                actions::install(listing, "detail", label.into(), true, cx)
                     .h(px(ACTION))
                     .w_full(),
             );
@@ -373,7 +431,7 @@ fn action(ws: &Workspace, listing: &Listing, cx: &mut Context<Workspace>) -> Div
         }
         (None, Some(_), Some(version)) => {
             block = block.child(
-                actions::install(listing, format!("Update to {version}"), true, cx)
+                actions::install(listing, "detail", format!("Update to {version}"), true, cx)
                     .h(px(ACTION))
                     .w_full(),
             );
@@ -388,7 +446,7 @@ fn action(ws: &Workspace, listing: &Listing, cx: &mut Context<Workspace>) -> Div
             false
         }
     };
-    if asks {
+    if asks && listing.incompatible.is_none() {
         block = block.child(
             div()
                 .meta()
@@ -396,7 +454,7 @@ fn action(ws: &Workspace, listing: &Listing, cx: &mut Context<Workspace>) -> Div
                 .child("You are asked once more, with the list of what it may do."),
         );
     }
-    if let Some(remove) = actions::remove(listing, ws, cx) {
+    if let Some(remove) = actions::remove(listing, "detail", ws, cx) {
         block = block.child(div().flex().pt(px(size::GAP_L)).child(remove));
     }
     block
@@ -407,7 +465,7 @@ fn origin(listing: &Listing, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
     let source = match listing.source.as_str() {
         "" => "none, found on this machine",
-        source => source,
+        source => dusk_protocol::plugin::source_label(source),
     };
     div()
         .flex()
@@ -499,7 +557,7 @@ fn link(id: &'static str, label: &'static str, url: &str, cx: &App) -> Option<Di
                         .icon(Icon::new(IconName::ExternalLink))
                         .label(shown)
                         .tooltip(url.clone())
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                        .on_press("workshop.open_link", move |_, _, cx| cx.open_url(&url)),
                 ),
             ),
     )

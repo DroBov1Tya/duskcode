@@ -13,7 +13,8 @@ use crate::project::{
 };
 use crate::system::SystemReport;
 use crate::thread::{
-    Found, JobInfo, LocalUnsent, LogEntry, Message, Overview, Pin, PlanPage, Task, Team, Thread,
+    Found, JobInfo, LocalUnsent, LogEntry, Message, Overview, Pin, PlanPage, ResolvedPath, Task,
+    Team, Thread,
 };
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +47,8 @@ pub enum Response {
     Events(Vec<LogEntry>),
     /// A thread's pins, oldest message first.
     Pins(Vec<Pin>),
+    /// A path written in a thread, as found on disk.
+    ResolvedPath(ResolvedPath),
     LocalUnsent(Vec<LocalUnsent>),
     /// The text of a message taken back before the thread took it in.
     Unqueued(Option<String>),
@@ -108,6 +111,7 @@ pub enum Response {
     /// A thread's change ledger, newest first.
     FileChanges(Vec<FileChange>),
     Outputs(Vec<OutputFile>),
+    ChatChanges(crate::project::ChatChanges),
     /// A file read for the editor.
     File(FileText),
     /// What a file is on disk after a write.
@@ -115,6 +119,9 @@ pub enum Response {
     System(SystemReport),
     Permissions(crate::system::PermissionsReport),
     UsageReport(Vec<crate::system::UsageBucket>),
+    /// A web page's title and description; none when it has neither, cannot be read or
+    /// previews are off.
+    LinkPreview(Option<crate::system::LinkPreview>),
     Answer(Box<Answer>),
     /// The answer to `PluginRequest::Press`.
     Pressed(crate::plugin::Pressed),

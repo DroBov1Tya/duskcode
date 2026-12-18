@@ -1,9 +1,10 @@
-//! Featured: the official picks as one card 280 high, one pick at a time. The cover at
+//! Featured: the picks of duskcode's own work as one card 280 high, one pick at a time. The cover at
 //! the art's aspect on the left, a hairline, then the panel: where it comes from, the
 //! name, three lines of what it is and its facts, and at the foot its slot, Details,
 //! and the arrows round the dots. Narrower than three columns the cover is on top. It
 //! never moves by itself; a change fades in.
 
+use crate::ui::Reported;
 use crate::ui::elevation::{Elevation, Level};
 use crate::ui::press::Press;
 use dusk_protocol::plugin::{Kind, Listing, Tier};
@@ -33,12 +34,12 @@ const DOT_CURRENT: f32 = 20.;
 /// More than three lines never show.
 const TEXT_CHARS: usize = 400;
 
-/// The first official listings, in the core's order.
+/// The first official listings this duskcode can install, in the core's order.
 pub fn featured<'a>(shown: &[&'a Listing]) -> Vec<&'a Listing> {
     shown
         .iter()
         .copied()
-        .filter(|listing| listing.tier == Tier::Official)
+        .filter(|listing| listing.tier == Tier::Official && listing.incompatible.is_none())
         .take(PICKS)
         .collect()
 }
@@ -55,7 +56,7 @@ pub fn render(
     let muted = cx.theme().muted_foreground;
     let source = match listing.source.as_str() {
         "" => "duskcode",
-        source => source,
+        source => dusk_protocol::plugin::source_label(source),
     };
     let panel = div()
         .flex()
@@ -85,12 +86,13 @@ pub fn render(
         .items_center()
         .gap(px(size::GAP_S))
         .h(px(size::CONTROL))
-        .child(actions::slot(listing, ws, false, cx))
+        .child(actions::slot(listing, "hero", ws, false, cx))
         .child(
             Button::new("hero-more")
                 .outline()
                 .label("Details")
-                .on_click(
+                .on_press(
+                    "workshop.hero_details",
                     cx.listener(move |ws, _, window, cx| ws.open_listing(&opened, window, cx)),
                 ),
         )
@@ -203,18 +205,13 @@ pub fn facts(listing: &Listing, cx: &App) -> Div {
         })
 }
 
-/// The categories (or a format 2 list's one category) and tags as quiet chips; none when
-/// it has neither.
+/// The categories, primary first by their labels, then the tags, as quiet chips; none
+/// when it has neither.
 pub fn tags(listing: &Listing, cx: &App) -> Option<Div> {
-    let categories = match listing.categories.is_empty() {
-        true => std::slice::from_ref(&listing.category),
-        false => listing.categories.as_slice(),
-    };
-    let mut words: Vec<String> = categories
-        .iter()
-        .chain(&listing.tags)
-        .filter(|word| !word.is_empty())
-        .map(|word| widgets::capitalize(word))
+    let mut words: Vec<String> = dusk_protocol::plugin::category_words(listing)
+        .into_iter()
+        .map(dusk_protocol::plugin::category_label)
+        .chain(listing.tags.iter().map(|tag| widgets::capitalize(tag)))
         .collect();
     let mut seen = std::collections::BTreeSet::new();
     words.retain(|word| seen.insert(word.clone()));
@@ -235,7 +232,7 @@ pub fn tags(listing: &Listing, cx: &App) -> Option<Div> {
                     .items_center()
                     .h(px(size::GAP_XL))
                     .px(px(size::GAP_S))
-                    .rounded_md()
+                    .rounded(px(crate::ui::radius::S))
                     .bg(chip)
                     .meta()
                     .text_color(muted)
@@ -249,13 +246,13 @@ fn steps(index: usize, count: usize, cx: &mut Context<Workspace>) -> Div {
     let theme = cx.theme();
     let (accent, quiet) = (theme.primary, theme.muted_foreground.opacity(0.4));
     let step = |id: &'static str, icon: IconName, by: usize| {
-        Button::new(id)
-            .ghost()
-            .icon(Icon::new(icon))
-            .on_click(cx.listener(move |ws, _, _, cx| {
+        Button::new(id).ghost().icon(Icon::new(icon)).on_press(
+            "workshop.hero_step",
+            cx.listener(move |ws, _, _, cx| {
                 ws.workshop.hero = (ws.workshop.hero % count + by) % count;
                 cx.notify();
-            }))
+            }),
+        )
     };
     let back = step("hero-back", IconName::ChevronLeft, count - 1);
     let next = step("hero-next", IconName::ChevronRight, 1);
@@ -273,10 +270,13 @@ fn steps(index: usize, count: usize, cx: &mut Context<Workspace>) -> Div {
                 .rounded_full()
                 .cursor_pointer()
                 .bg(if current { accent } else { quiet })
-                .on_click(cx.listener(move |ws, _, _, cx| {
-                    ws.workshop.hero = each;
-                    cx.notify();
-                }))
+                .on_press(
+                    "workshop.hero_dot",
+                    cx.listener(move |ws, _, _, cx| {
+                        ws.workshop.hero = each;
+                        cx.notify();
+                    }),
+                )
         }));
     div()
         .flex()

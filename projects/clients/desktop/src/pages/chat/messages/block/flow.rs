@@ -3,6 +3,7 @@
 //! pointer, no focus stop, so it cannot pass for a control, except the one button of the
 //! app that unfolds a tall flow.
 
+use crate::ui::Reported;
 use dusk_protocol::thread::{Flow, Layer};
 use gpui_kit::{
     component::{
@@ -64,7 +65,10 @@ pub fn render(
                     .ghost()
                     .small()
                     .label(format!("Show all {count} layers"))
-                    .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&chat, at | FOLD, cx))),
+                    .on_press(
+                        "chat.flow_all",
+                        cx.listener(move |ws, _, _, cx| ws.fold(&chat, at | FOLD, cx)),
+                    ),
             ),
         );
     } else if open {
@@ -75,7 +79,10 @@ pub fn render(
                     .ghost()
                     .small()
                     .label("Show fewer")
-                    .on_click(cx.listener(move |ws, _, _, cx| ws.fold(&chat, at | FOLD, cx))),
+                    .on_press(
+                        "chat.flow_fewer",
+                        cx.listener(move |ws, _, _, cx| ws.fold(&chat, at | FOLD, cx)),
+                    ),
             ),
         );
     }
@@ -91,7 +98,7 @@ fn layer_card(layer: &Layer, columns: usize, cx: &App) -> Div {
         .flex()
         .flex_col()
         .p(px(PAD))
-        .rounded(px(12.))
+        .rounded(px(crate::ui::radius::L))
         .border_1()
         // The one emphasised layer: its border is the accent, softened. Nothing else changes.
         .border_color(if layer.emphasis {
@@ -129,7 +136,7 @@ fn layer_card(layer: &Layer, columns: usize, cx: &App) -> Div {
                         .min_h(px(CARD))
                         .px_3()
                         .py_2()
-                        .rounded_lg()
+                        .rounded(px(crate::ui::radius::M))
                         .bg(raised)
                         .child(
                             div()

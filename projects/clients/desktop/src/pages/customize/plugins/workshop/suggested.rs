@@ -5,6 +5,7 @@
 //! read from the store now, not from the card, which only says what was suggested. A
 //! click on a row opens the listing's window over the Workshop of its own shelf.
 
+use crate::ui::Reported;
 use dusk_protocol::plugin::{Listing, Order, Scope, Suggested, Suggestion, Tier};
 use gpui_kit::{
     component::{
@@ -110,7 +111,10 @@ pub fn render(
                     Button::new(SharedString::from(format!("suggested-retry-{key}")))
                         .ghost()
                         .label("Retry")
-                        .on_click(cx.listener(|ws, _, _, cx| ws.load_suggested(cx))),
+                        .on_press(
+                            "workshop.retry_suggested",
+                            cx.listener(|ws, _, _, cx| ws.load_suggested(cx)),
+                        ),
                 ),
         );
     }
@@ -179,7 +183,7 @@ fn render_row(
     let slot = div()
         .flex_none()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(slot_element(ws, live, cx));
+        .child(slot_element(ws, key, live, cx));
     let opened = live.cloned();
     div()
         .id(SharedString::from(format!("suggested-{key}")))
@@ -194,23 +198,33 @@ fn render_row(
         .when(opened.is_some(), |row| {
             row.cursor_pointer().hover(move |row| row.bg(hover))
         })
-        .on_click(cx.listener(move |ws, _, window, cx| {
-            if let Some(listing) = &opened {
-                ws.open_suggested(listing, window, cx);
-            }
-        }))
+        .on_press(
+            "workshop.open_suggested",
+            cx.listener(move |ws, _, window, cx| {
+                if let Some(listing) = &opened {
+                    ws.open_suggested(listing, window, cx);
+                }
+            }),
+        )
         .child(tile)
         .child(text)
         .child(slot)
 }
 
-fn slot_element(ws: &Workspace, live: Option<&Listing>, cx: &mut Context<Workspace>) -> AnyElement {
+fn slot_element(
+    ws: &Workspace,
+    key: &str,
+    live: Option<&Listing>,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
+    // A listing suggested by two answers shows twice in the chat.
+    let place = format!("suggested-{key}");
     match (slot(&ws.workshop, live), live) {
-        (Slot::Add, Some(listing)) => actions::install(listing, "Add".into(), false, cx)
+        (Slot::Add, Some(listing)) => actions::install(listing, &place, "Add".into(), false, cx)
             .h(px(28.))
             .into_any_element(),
-        (Slot::Workshop, Some(listing)) => actions::slot(listing, ws, true, cx),
+        (Slot::Workshop, Some(listing)) => actions::slot(listing, &place, ws, true, cx),
         (Slot::Reading, _) => div()
             .meta()
             .text_color(muted)
