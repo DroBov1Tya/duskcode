@@ -6,7 +6,7 @@ branches after end-to-end testing. Entries of unreleased changes live in `change
 
 ## Unreleased
 
-## 0.81.0 - 2026-12-17
+## 0.81.0 - 2026-12-18
 
 ### Added
 
@@ -89,6 +89,10 @@ branches after end-to-end testing. Entries of unreleased changes live in `change
 
 - Checking one provider in Settings now reloads its models, balance and limits as well as its status, so the model menus list what it offers now. The browser's provider rows get the same Check button, with a checking state and the answer.
 
+- Desktop: Dusk Dark has a graphite background and brighter text. Sent messages have a stronger tint and continuous corners, and the composer keeps a soft focus glow. A sunset marks new chats. The jump to the newest message sits beside the text, leaving code and messages clear for selection.
+
+- Desktop and terminal: the header sky settles while a question or approval needs your attention. The terminal highlights sent messages and shows the model and context usage when the sidebar is hidden and space allows.
+
 ### Fixed
 
 - On macOS the desktop window no longer freezes or stops drawing after its display sleeps, wakes or is reconnected (the window toolkit is updated to gpui-kit 0.13), and errors of its renderer are now written to the log.
@@ -137,6 +141,10 @@ branches after end-to-end testing. Entries of unreleased changes live in `change
 - The chat search no longer filters the sidebar: it narrows only the results in its own window, and every chat stays listed in the sidebar while searching.
 
 - Changing a setting while the model lists load, such as the context window on the Models page, no longer waits behind the providers: the core asks them beside its request loop, and the desktop shows the new choice at once.
+
+- Desktop: selecting text in sent messages and answers now includes the first letter of a wrapped line.
+
+- Desktop: sent messages with tab-indented list items or Markdown tables without outside pipes take their full width before layout. Long lines stop being measured as soon as they wrap.
 
 ## 0.80.0 - 2026-12-07
 
